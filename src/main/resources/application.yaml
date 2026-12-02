@@ -11,3 +11,7 @@ spring:
 server:
   servlet:
     context-path: /api
+
+app:
+  project-workspace:
+    root: "${PROJECT_WORKSPACE_PATH}"
