@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: ai-testing-agent
+  ai:
+    ollama:
+      base-url: "${OLLAMA_BASE_URL}"
+      chat:
+        model: "qwen3:4b"
+        temperature: 0.1
+        format: json
+server:
+  servlet:
+    context-path: /api
