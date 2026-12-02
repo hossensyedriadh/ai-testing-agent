@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 @EnableConfigurationProperties(ProjectWorkspaceProperties.class)
 public class AiTestingAgentApplication {
 
-	public static void main(String[] args) {
+	static void main(String[] args) {
 		SpringApplication.run(AiTestingAgentApplication.class, args);
 	}
 

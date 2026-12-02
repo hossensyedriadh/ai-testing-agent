@@ -7,7 +7,12 @@ spring:
       chat:
         model: "qwen3:4b"
         temperature: 0.1
-        format: json
+        think: FALSE
+#        format: json
+    chat:
+      client:
+        tool-calling:
+          enabled: true
 server:
   servlet:
     context-path: /api
