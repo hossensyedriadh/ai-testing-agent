@@ -105,14 +105,7 @@ public class ProjectInspectionTools {
                 return "Error: The requested Java file exceeds the 100KB size limit";
             }
 
-            String sourceCode = Files.readString(realPath);
-
-            return """
-                    File: %s
-                    
-                    Source code:
-                    %s
-                    """.formatted(workspaceRoot.relativize(realPath), sourceCode);
+            return Files.readString(realPath);
         } catch (NoSuchFileException e) {
             return "Error: The requested Java file does not exist";
         } catch (IOException e) {
