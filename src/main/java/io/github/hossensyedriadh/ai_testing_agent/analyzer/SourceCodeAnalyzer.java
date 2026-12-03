@@ -3,6 +3,7 @@ package io.github.hossensyedriadh.ai_testing_agent.analyzer;
 
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.expr.AnnotationExpr;
 import com.github.javaparser.ast.expr.NormalAnnotationExpr;
@@ -47,20 +48,20 @@ public class SourceCodeAnalyzer {
                                         .map(modifier -> modifier.getKeyword().asString()).toList(),
                                 field.getAnnotations().stream()
                                         .map(Object::toString).toList(),
-                                field.getAnnotations().stream().map(this::analyzeAnnotation).toList())
+                                field.getAnnotations().stream().map(this::analyzeAnnotation).toList(),
+                                this.analyzeSourceLocation(field))
                         )).toList();
 
-        List<AnalyzedMethod> methods = declaration.getMethods().stream()
-                .map(method -> new AnalyzedMethod(
-                        method.getNameAsString(), method.getTypeAsString(),
-                        method.getModifiers().stream()
-                                .map(modifier -> modifier.getKeyword().asString())
-                                .toList(),
-                        method.getAnnotations().stream().map(Object::toString).toList(),
-                        method.getAnnotations().stream().map(this::analyzeAnnotation).toList(),
-                        this.analyzeParameters(method),
-                        this.analyzeDocumentation(method)
-                )).toList();
+        List<AnalyzedMethod> methods = declaration.getMethods().stream().map(method -> new AnalyzedMethod(
+                method.getNameAsString(),
+                method.getTypeAsString(),
+                method.getModifiers().stream().map(modifier -> modifier.getKeyword().asString()).toList(),
+                method.getAnnotations().stream().map(Object::toString).toList(),
+                method.getAnnotations().stream().map(this::analyzeAnnotation).toList(),
+                this.analyzeParameters(method),
+                this.analyzeDocumentation(method),
+                this.analyzeSourceLocation(method)
+        )).toList();
 
         String kind = this.determineKind(declaration);
 
@@ -73,7 +74,8 @@ public class SourceCodeAnalyzer {
                         constructor.getModifiers().stream().map(modifier -> modifier.getKeyword().asString()).toList(),
                         constructor.getAnnotations().stream().map(Object::toString).toList(),
                         constructor.getAnnotations().stream().map(this::analyzeAnnotation).toList(),
-                        this.analyzeParameters(constructor)
+                        this.analyzeParameters(constructor),
+                        this.analyzeSourceLocation(constructor)
                 )).toList();
 
         List<AnalyzedRecordComponent> components = this.analyzeRecordComponents(declaration);
@@ -88,7 +90,8 @@ public class SourceCodeAnalyzer {
                 this.analyzeExtendedInterfaces(declaration),
                 this.analyzeImplementedInterfaces(declaration),
                 declaration.getAnnotations().stream().map(Object::toString).toList(),
-                annotations, enumConstants, components, fields, constructors, methods, documentation);
+                annotations, enumConstants, components, fields, constructors, methods, documentation,
+                this.analyzeSourceLocation(declaration));
     }
 
     private String determineKind(TypeDeclaration<?> declaration) {
@@ -172,7 +175,8 @@ public class SourceCodeAnalyzer {
             return recordDeclaration.getParameters().stream().map(parameter -> new AnalyzedRecordComponent(
                     parameter.getNameAsString(), parameter.getTypeAsString(),
                     parameter.getAnnotations().stream().map(Object::toString).toList(),
-                    parameter.getAnnotations().stream().map(this::analyzeAnnotation).toList()
+                    parameter.getAnnotations().stream().map(this::analyzeAnnotation).toList(),
+                    this.analyzeSourceLocation(parameter)
             )).toList();
         }
 
@@ -200,6 +204,13 @@ public class SourceCodeAnalyzer {
                 .map(description -> description.toText().trim())
                 .filter(description -> !description.isBlank())
                 .map(AnalyzedDocumentation::new)
+                .orElse(null);
+    }
+
+    private SourceLocation analyzeSourceLocation(Node node) {
+        return node.getRange()
+                .map(range -> new SourceLocation(range.begin.line,
+                        range.begin.column, range.end.line, range.end.column))
                 .orElse(null);
     }
 }
