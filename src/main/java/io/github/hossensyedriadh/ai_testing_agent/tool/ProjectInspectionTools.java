@@ -21,7 +21,7 @@ import java.util.stream.Stream;
 public class ProjectInspectionTools {
     private static final Logger logger = Logger.getLogger(ProjectInspectionTools.class.getName());
 
-    private static final int MAX_RESULTS = 500;
+    private static final int MAX_RESULTS = 2000;
     private static final int MAX_DEPTH = 20;
 
     private static final Set<String> EXCLUDED_DIRECTORIES = Set.of(
