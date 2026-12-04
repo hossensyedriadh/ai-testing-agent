@@ -8,7 +8,7 @@ spring:
         model: "qwen3:4b"
         temperature: 0.1
         think: FALSE
-#        format: json
+        format: json
     chat:
       client:
         tool-calling:

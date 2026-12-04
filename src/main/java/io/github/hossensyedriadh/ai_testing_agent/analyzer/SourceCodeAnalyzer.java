@@ -59,6 +59,8 @@ public class SourceCodeAnalyzer {
                 method.getAnnotations().stream().map(Object::toString).toList(),
                 method.getAnnotations().stream().map(annotation -> this.analyzeAnnotation(annotation, compilationUnit, sourceIndex)).toList(),
                 this.analyzeParameters(method, sourceIndex),
+                method.getBody().map(Object::toString).orElse(null),
+                this.analyzeMethodCalls(method),
                 this.analyzeDocumentation(method),
                 this.analyzeSourceLocation(method)
         )).toList();
@@ -112,6 +114,14 @@ public class SourceCodeAnalyzer {
         }
 
         return "UNKNOWN";
+    }
+
+    private List<AnalyzedMethodCall> analyzeMethodCalls(MethodDeclaration method) {
+        return method.findAll(MethodCallExpr.class).stream().map(methodCall -> new AnalyzedMethodCall(
+                methodCall.getScope().map(Object::toString).orElse(null),
+                methodCall.getNameAsString(),
+                methodCall.getArguments().toString()
+        )).toList();
     }
 
     private String analyzeSuperClass(TypeDeclaration<?> declaration) {

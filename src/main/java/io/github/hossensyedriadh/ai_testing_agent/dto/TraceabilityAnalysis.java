@@ -1,0 +1,6 @@
+package io.github.hossensyedriadh.ai_testing_agent.dto;
+
+import java.util.List;
+
+public record TraceabilityAnalysis(List<TraceabilityCandidate> candidates) {
+}
