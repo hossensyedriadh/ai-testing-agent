@@ -1,5 +1,6 @@
 package io.github.hossensyedriadh.ai_testing_agent.service;
 
+import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedMethod;
 import io.github.hossensyedriadh.ai_testing_agent.model.AnalyzedProjectSourceFile;
 import io.github.hossensyedriadh.ai_testing_agent.model.GeneratedTestClass;
 import io.github.hossensyedriadh.ai_testing_agent.model.TestGenerationRequest;
@@ -15,11 +16,14 @@ import java.util.List;
 public class TestGenerationService {
     private final ChatClient chatClient;
     private final ObjectMapper objectMapper;
+    private final GeneratedTestClassValidator generatedTestClassValidator;
 
     @Autowired
-    public TestGenerationService(ChatClient.Builder chatClientBuilder, ObjectMapper objectMapper) {
+    public TestGenerationService(ChatClient.Builder chatClientBuilder, ObjectMapper objectMapper,
+                                 GeneratedTestClassValidator generatedTestClassValidator) {
         this.chatClient = chatClientBuilder.build();
         this.objectMapper = objectMapper;
+        this.generatedTestClassValidator = generatedTestClassValidator;
     }
 
     private static final String SYSTEM_PROMPT = """
@@ -67,6 +71,10 @@ public class TestGenerationService {
             throw new IllegalStateException("Generated test class does not reference the requested test case.");
         }
 
+        AnalyzedMethod targetMethod = this.findTargetMethod(request);
+
+        this.generatedTestClassValidator.validate(generatedTestClass, request.testCase(), targetMethod);
+
         return generatedTestClass;
     }
 
@@ -102,4 +110,55 @@ public class TestGenerationService {
         return new TestGenerationRequest(request.testCase(), matchingSourceFiles);
     }
 
+    AnalyzedMethod findTargetMethod(TestGenerationRequest request) {
+        String targetClassName = request.testCase().targetClassName();
+        String targetMethodSignature = request.testCase().targetMethodSignature();
+
+        int parameterStart = targetMethodSignature.indexOf('(');
+        int parameterEnd = targetMethodSignature.lastIndexOf(')');
+
+        if (parameterStart < 1 || parameterEnd < parameterStart) {
+            throw new IllegalArgumentException("Test case contains an invalid target method signature.");
+        }
+
+        String targetMethodName = targetMethodSignature.substring(0, parameterStart).trim();
+        String parameterTypes = targetMethodSignature.substring(parameterStart + 1, parameterEnd).trim();
+
+        List<String> expectedParameterTypes = parameterTypes.isBlank()
+                ? List.of()
+                : List.of(parameterTypes.split("\\s*,\\s*"));
+
+        List<AnalyzedMethod> matchingMethods = request.analyzedProjectSourceFiles().stream().flatMap(sourceFile -> sourceFile.analyzedSourceFile().types().stream())
+                .filter(type -> type.name().equals(targetClassName) || (!sourceFilePackageName(request).isEmpty() && (sourceFilePackageName(request) + "." + type.name()).equals(targetClassName)))
+                .flatMap(type -> type.methods().stream())
+                .filter(method -> method.name().equals(targetMethodName))
+                .filter(method -> method.parameters().size() == expectedParameterTypes.size())
+                .filter(method -> {
+                    for (int i = 0; i < expectedParameterTypes.size(); i++) {
+                        String actualType = method.parameters().get(i).resolvedType() == null
+                                ? method.parameters().get(i).type()
+                                : method.parameters().get(i).resolvedType();
+
+                        if (!getSimpleTypeName(actualType).equals(getSimpleTypeName(expectedParameterTypes.get(i)))) {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                }).toList();
+
+        if (matchingMethods.size() != 1) {
+            throw new IllegalArgumentException("Expected exactly one analyzed target method matching signature: " + targetMethodSignature);
+        }
+
+        return matchingMethods.getFirst();
+    }
+
+    private String sourceFilePackageName(TestGenerationRequest request) {
+        return request.analyzedProjectSourceFiles().getFirst().analyzedSourceFile().packageName();
+    }
+
+    private String getSimpleTypeName(String typeName) {
+        return typeName.substring(typeName.lastIndexOf('.') + 1).trim();
+    }
 }
