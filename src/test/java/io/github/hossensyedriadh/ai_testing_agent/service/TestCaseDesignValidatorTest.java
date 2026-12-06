@@ -276,6 +276,81 @@ class TestCaseDesignValidatorTest {
                 this.createSourceFiles()));
     }
 
+    @Test
+    void shouldAcceptAllTargetMethodParameters() {
+        AnalyzedParameter accountId = this.createParameter("accountId", "Long");
+        AnalyzedParameter currency = this.createParameter("currency", "String");
+
+        AnalyzedMethod method = this.createMethod("getAccount", List.of(accountId, currency));
+        AnalyzedType type = this.createAccountServiceType(List.of(method, this.createMethod("Long")));
+
+        ExecutableTestCase testCase = this.createTestCase("TC-1", "AC-1", "getAccount(Long,String)",
+                List.of("Account exists"), List.of("Invoke getAccount using accountId and currency"));
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(
+                this.createDesign(testCase), this.validCriterionIds, this.createSourceFiles(type)
+        ));
+    }
+
+    @Test
+    void shouldRejectMissingTargetMethodParameter() {
+        AnalyzedParameter accountId = this.createParameter("accountId", "Long");
+        AnalyzedParameter currency = this.createParameter("currency", "String");
+
+        AnalyzedMethod method = this.createMethod("getAccount", List.of(accountId, currency));
+        AnalyzedType type = this.createAccountServiceType(List.of(method, this.createMethod("Long")));
+
+        ExecutableTestCase testCase = this.createTestCase("TC-1", "AC-1", "getAccount(Long,String)",
+                List.of("Account exists"), List.of("Invoke getAccount using accountId"));
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(
+                this.createDesign(testCase), this.validCriterionIds, this.createSourceFiles(type)
+        ));
+    }
+
+    @Test
+    void shouldRejectMissingAllTargetMethodParameters() {
+        ExecutableTestCase testCase = this.createTestCase("TC-1", "AC-1", "getAccount(Long)",
+                List.of("Account exists"), List.of("Invoke getAccount"));
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(
+                this.createDesign(testCase), this.validCriterionIds, this.createSourceFiles()
+        ));
+    }
+
+    @Test
+    void shouldAcceptTargetMethodParametersInPreconditions() {
+        ExecutableTestCase testCase = this.createTestCase("TC-1", "AC-1", "getAccount(Long)",
+                List.of("accountId is a valid account identifier"), List.of("Invoke getAccount"));
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(
+                this.createDesign(testCase), this.validCriterionIds, this.createSourceFiles()
+        ));
+    }
+
+    @Test
+    void shouldRejectPartialTargetMethodParameterName() {
+        ExecutableTestCase testCase = this.createTestCase("TC-1", "AC-1", "getAccount(Long)",
+                List.of("Account exists"), List.of("Invoke getAccount using accountIdentifier"));
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(
+                this.createDesign(testCase), this.validCriterionIds, this.createSourceFiles()
+        ));
+    }
+
+    @Test
+    void shouldAcceptTargetMethodWithoutParameters() {
+        AnalyzedMethod noArgumentMethod = this.createMethod("getAccount", List.of());
+        AnalyzedType type = this.createAccountServiceType(List.of(noArgumentMethod, this.createMethod("Long")));
+
+        ExecutableTestCase testCase = this.createTestCase("TC-1", "AC-1", "getAccount()",
+                List.of("Account exists"), List.of("Invoke getAccount"));
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(
+                this.createDesign(testCase), this.validCriterionIds, this.createSourceFiles(type)
+        ));
+    }
+
     private ExecutableTestCase createTestCase(String id, String criterionId) {
         return this.createTestCase(id, criterionId, "UNIT", "HIGH");
     }
@@ -291,14 +366,22 @@ class TestCaseDesignValidatorTest {
     private ExecutableTestCase createTestCase(String id, String criterionId, String testType, String priority, String targetClassName) {
         return new ExecutableTestCase(id, "shouldGetAccount", targetClassName,
                 "getAccount(Long)", testType, "Should retrieve an account", priority,
-                List.of("Account exists"), List.of("AccountRepository"), List.of("Invoke getAccount"),
+                List.of("Account exists"), List.of("AccountRepository"), List.of("Invoke getAccount using accountId"),
+                "Account should be returned", List.of(criterionId));
+    }
+
+    private ExecutableTestCase createTestCase(String id, String criterionId, String methodSignature,
+                                              List<String> preconditions, List<String> steps) {
+        return new ExecutableTestCase(id, "shouldGetAccount", "AccountService",
+                methodSignature, "UNIT", "Should retrieve an account", "HIGH",
+                preconditions, List.of("AccountRepository"), steps,
                 "Account should be returned", List.of(criterionId));
     }
 
     private ExecutableTestCase createTestCaseWithMockedDependency(String dependency) {
         return new ExecutableTestCase("TC-1", "shouldGetAccount", "AccountService",
                 "getAccount(Long)", "UNIT", "Should retrieve an account", "HIGH",
-                List.of("Account exists"), List.of(dependency), List.of("Invoke getAccount"),
+                List.of("Account exists"), List.of(dependency), List.of("Invoke getAccount using accountId"),
                 "Account should be returned", List.of("AC-1"));
     }
 
@@ -335,10 +418,16 @@ class TestCaseDesignValidatorTest {
     }
 
     private AnalyzedMethod createMethod(String parameterType) {
-        AnalyzedParameter parameter = new AnalyzedParameter("accountId", parameterType, "java.lang." + parameterType, List.of(), List.of());
+        return this.createMethod("getAccount", List.of(this.createParameter("accountId", parameterType)));
+    }
 
-        return new AnalyzedMethod("getAccount", "Account", List.of("public"), List.of(),
-                List.of(), List.of(parameter), "", List.of(), null, null);
+    private AnalyzedMethod createMethod(String name, List<AnalyzedParameter> parameters) {
+        return new AnalyzedMethod(name, "Account", List.of("public"), List.of(),
+                List.of(), parameters, "", List.of(), null, null);
+    }
+
+    private AnalyzedParameter createParameter(String name, String parameterType) {
+        return new AnalyzedParameter(name, parameterType, "java.lang." + parameterType, List.of(), List.of());
     }
 
     private void assertValidationFails(TestCaseDesign design, Set<String> criterionIds) {

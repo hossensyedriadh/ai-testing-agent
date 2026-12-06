@@ -157,10 +157,11 @@ public class TestCaseDesignValidator {
                     continue;
                 }
 
-                boolean methodFound = type.methods().stream().filter(Objects::nonNull).anyMatch(method -> method.name().equals(methodName)
-                        && this.matchesParameters(method.parameters(), expectedParameterTypes));
+                AnalyzedMethod targetMethod = type.methods().stream().filter(Objects::nonNull).filter(method -> method.name().equals(methodName)
+                                && this.matchesParameters(method.parameters(), expectedParameterTypes)).findFirst().orElse(null);
 
-                if (methodFound) {
+                if (targetMethod != null) {
+                    this.validateMethodParameters(testCase, targetMethod);
                     this.validateMockedDependencies(testCase, type, projectSourceFile.typeDependencies());
                     return;
                 }
@@ -168,6 +169,26 @@ public class TestCaseDesignValidator {
         }
 
         throw new IllegalArgumentException("Target method not found in analyzed source: " + testCase.targetClassName() + "#" + testCase.targetMethodSignature());
+    }
+
+    private void validateMethodParameters(ExecutableTestCase testCase, AnalyzedMethod targetMethod) {
+        if (targetMethod.parameters().isEmpty()) {
+            return;
+        }
+
+        String testContext = String.join(" ", testCase.preconditions()) + " " + String.join(" ", testCase.steps());
+
+        for (AnalyzedParameter parameter : targetMethod.parameters()) {
+            if (parameter == null || parameter.name() == null || parameter.name().isBlank()) {
+                throw new IllegalArgumentException("Parameter information is incomplete for target method: " + targetMethod.name());
+            }
+
+            Pattern parameterPattern = Pattern.compile("(?<![\\w$])" + Pattern.quote(parameter.name()) + "(?![\\w$])");
+
+            if (!parameterPattern.matcher(testContext).find()) {
+                throw new IllegalArgumentException("Test case does not account for target method parameter: " + parameter.name());
+            }
+        }
     }
 
     private void validateMockedDependencies(ExecutableTestCase testCase, AnalyzedType targetType, List<AnalyzedTypeDependencies> typeDependencies) {
