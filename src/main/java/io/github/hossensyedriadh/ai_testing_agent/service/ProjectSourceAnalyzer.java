@@ -9,9 +9,7 @@ import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.FieldDeclaration;
 import com.github.javaparser.ast.body.TypeDeclaration;
 import com.github.javaparser.ast.nodeTypes.NodeWithName;
-import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedSourceFile;
-import io.github.hossensyedriadh.ai_testing_agent.analyzer.SourceCodeAnalyzer;
-import io.github.hossensyedriadh.ai_testing_agent.analyzer.SourceIndex;
+import io.github.hossensyedriadh.ai_testing_agent.analyzer.*;
 import io.github.hossensyedriadh.ai_testing_agent.model.AnalyzedProjectSourceFile;
 import io.github.hossensyedriadh.ai_testing_agent.model.InspectedSourceFile;
 import io.github.hossensyedriadh.ai_testing_agent.tool.ProjectInspectionTools;
@@ -29,11 +27,14 @@ public class ProjectSourceAnalyzer {
 
     private final ProjectInspectionTools projectInspectionTools;
     private final SourceCodeAnalyzer sourceCodeAnalyzer;
+    private final DependencyAnalyzer dependencyAnalyzer;
 
     @Autowired
-    public ProjectSourceAnalyzer(ProjectInspectionTools projectInspectionTools, SourceCodeAnalyzer sourceCodeAnalyzer) {
+    public ProjectSourceAnalyzer(ProjectInspectionTools projectInspectionTools, SourceCodeAnalyzer sourceCodeAnalyzer,
+                                 DependencyAnalyzer dependencyAnalyzer) {
         this.projectInspectionTools = projectInspectionTools;
         this.sourceCodeAnalyzer = sourceCodeAnalyzer;
+        this.dependencyAnalyzer = dependencyAnalyzer;
     }
 
     public Map<String, List<AnalyzedProjectSourceFile>> analyze(Map<String, List<String>> modules) {
@@ -70,7 +71,10 @@ public class ProjectSourceAnalyzer {
 
                             AnalyzedSourceFile analyzedSourceFile = this.sourceCodeAnalyzer.analyze(filePath, sourceCode, sourceIndex);
 
-                            analyzedFiles.add(new AnalyzedProjectSourceFile(inspectedSourceFile, analyzedSourceFile));
+                            List<AnalyzedTypeDependencies> typeDependencies = analyzedSourceFile.types().stream().map(type ->
+                                    new AnalyzedTypeDependencies(type.name(), this.dependencyAnalyzer.analyze(type))).toList();
+
+                            analyzedFiles.add(new AnalyzedProjectSourceFile(inspectedSourceFile, analyzedSourceFile, typeDependencies));
                         } catch (Exception exception) {
                             logger.warning("Unable to parse source file: " + filePath + ". Reason: " + exception.getMessage());
                         }

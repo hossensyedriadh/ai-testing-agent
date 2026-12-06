@@ -1,6 +1,8 @@
+
 package io.github.hossensyedriadh.ai_testing_agent.service;
 
 import io.github.hossensyedriadh.ai_testing_agent.dto.RequirementAnalysis;
+import io.github.hossensyedriadh.ai_testing_agent.dto.TestScenario;
 import org.springframework.stereotype.Service;
 
 import java.util.HashSet;
@@ -28,12 +30,20 @@ public class RequirementAnalysisValidator {
         }
 
         if (analysis.requirementSummary() == null || analysis.requirementSummary().isBlank()) {
+            throw new IllegalStateException("Requirement summary is empty");
+        }
+
+        if (analysis.testScenarios() == null || analysis.testScenarios().isEmpty()) {
             throw new IllegalStateException("No test scenarios were generated");
         }
 
         Set<String> coveredCriterionIds = new HashSet<>();
 
-        analysis.testScenarios().forEach(scenario -> {
+        for (TestScenario scenario : analysis.testScenarios()) {
+            if (scenario == null) {
+                throw new IllegalStateException("Model returned a null test scenario");
+            }
+
             if (scenario.name() == null || scenario.name().isBlank()) {
                 throw new IllegalStateException("A test scenario has no name");
             }
@@ -46,18 +56,30 @@ public class RequirementAnalysisValidator {
                 throw new IllegalStateException("Invalid priority: " + scenario.priority());
             }
 
+            if (scenario.description() == null || scenario.description().isBlank()) {
+                throw new IllegalStateException("Scenario has no description: " + scenario.name());
+            }
+
+            if (scenario.expectedResult() == null || scenario.expectedResult().isBlank()) {
+                throw new IllegalStateException("Scenario has no expected result: " + scenario.name());
+            }
+
+            if (scenario.steps() == null || scenario.steps().isEmpty()) {
+                throw new IllegalStateException("Scenario has no execution steps: " + scenario.name());
+            }
+
             if (scenario.acceptanceCriteriaReferences() == null || scenario.acceptanceCriteriaReferences().isEmpty()) {
                 throw new IllegalStateException("Scenario has no acceptance criterion references: " + scenario.name());
             }
 
-            scenario.acceptanceCriteriaReferences().forEach(reference -> {
-                if (!validCriterionIds.contains(reference)) {
+            for (String reference : scenario.acceptanceCriteriaReferences()) {
+                if (reference == null || !validCriterionIds.contains(reference)) {
                     throw new IllegalStateException("Unknown acceptance criterion reference: " + reference);
                 }
 
                 coveredCriterionIds.add(reference);
-            });
-        });
+            }
+        }
 
         Set<String> uncoveredCriterionIds = new HashSet<>(validCriterionIds);
         uncoveredCriterionIds.removeAll(coveredCriterionIds);

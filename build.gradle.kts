@@ -18,6 +18,7 @@ repositories {
 }
 
 extra["springAiVersion"] = "2.1.0"
+val mockitoAgent = configurations.create("mockitoAgent")
 
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-validation")
@@ -27,6 +28,10 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-validation-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("org.mockito:mockito-core")
+    add("mockitoAgent", "org.mockito:mockito-core") {
+        isTransitive = false
+    }
 }
 
 dependencyManagement {
@@ -37,4 +42,5 @@ dependencyManagement {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    jvmArgs("-javaagent:${mockitoAgent.asPath}")
 }

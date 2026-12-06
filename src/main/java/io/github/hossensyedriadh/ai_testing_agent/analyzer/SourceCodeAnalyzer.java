@@ -40,29 +40,24 @@ public class SourceCodeAnalyzer {
                 .map(modifier -> modifier.getKeyword().asString())
                 .toList();
 
-        List<AnalyzedField> fields = declaration.getFields().stream()
-                .flatMap(field -> field.getVariables().stream()
-                        .map(variable -> new AnalyzedField(
-                                variable.getNameAsString(), variable.getTypeAsString(),
-                                field.getModifiers().stream()
-                                        .map(modifier -> modifier.getKeyword().asString()).toList(),
-                                field.getAnnotations().stream()
-                                        .map(Object::toString).toList(),
-                                field.getAnnotations().stream().map(annotation -> this.analyzeAnnotation(annotation, compilationUnit, sourceIndex)).toList(),
-                                this.analyzeSourceLocation(field))
-                        )).toList();
+        List<AnalyzedField> fields = declaration.getFields().stream().flatMap(field -> field.getVariables().stream().map(variable -> {
+            String type = variable.getTypeAsString();
+            String resolvedType = this.resolveImportedClassName(type, compilationUnit, sourceIndex).orElse(null);
+
+            return new AnalyzedField(variable.getNameAsString(), type, resolvedType,
+                    field.getModifiers().stream().map(modifier -> modifier.getKeyword().asString()).toList(),
+                    field.getAnnotations().stream().map(Object::toString).toList(),
+                    field.getAnnotations().stream().map(annotation -> this.analyzeAnnotation(annotation, compilationUnit, sourceIndex)).toList(),
+                    this.analyzeSourceLocation(field)
+            );
+        })).toList();
 
         List<AnalyzedMethod> methods = declaration.getMethods().stream().map(method -> new AnalyzedMethod(
-                method.getNameAsString(),
-                method.getTypeAsString(),
-                method.getModifiers().stream().map(modifier -> modifier.getKeyword().asString()).toList(),
-                method.getAnnotations().stream().map(Object::toString).toList(),
-                method.getAnnotations().stream().map(annotation -> this.analyzeAnnotation(annotation, compilationUnit, sourceIndex)).toList(),
-                this.analyzeParameters(method, sourceIndex),
-                method.getBody().map(Object::toString).orElse(null),
-                this.analyzeMethodCalls(method),
-                this.analyzeDocumentation(method),
-                this.analyzeSourceLocation(method)
+                method.getNameAsString(), method.getTypeAsString(), method.getModifiers().stream().map(modifier -> modifier.getKeyword().asString()).toList(),
+                method.getAnnotations().stream().map(Object::toString).toList(), method.getAnnotations().stream().map(annotation ->
+                this.analyzeAnnotation(annotation, compilationUnit, sourceIndex)).toList(),
+                this.analyzeParameters(method, sourceIndex), method.getBody().map(Object::toString).orElse(null),
+                this.analyzeMethodCalls(method), this.analyzeDocumentation(method), this.analyzeSourceLocation(method)
         )).toList();
 
         String kind = this.determineKind(declaration);
@@ -167,19 +162,21 @@ public class SourceCodeAnalyzer {
         return List.of();
     }
 
-    private List<AnalyzedParameter> analyzeParameters(NodeWithParameters<?> declaration, SourceIndex sourceIndex) {
-        CompilationUnit compilationUnit = ((Node) declaration).findCompilationUnit().orElseThrow(() -> new IllegalStateException("Declaration is not attached to a compilation unit."));
 
-        return declaration.getParameters().stream()
-                .map(parameter -> new AnalyzedParameter(
-                        parameter.getNameAsString(), parameter.getTypeAsString(),
-                        parameter.getAnnotations().stream()
-                                .map(Object::toString)
-                                .toList(),
-                        parameter.getAnnotations().stream()
-                                .map(annotation -> this.analyzeAnnotation(annotation, compilationUnit, sourceIndex))
-                                .toList()
-                )).toList();
+    private List<AnalyzedParameter> analyzeParameters(NodeWithParameters<?> declaration, SourceIndex sourceIndex) {
+        CompilationUnit compilationUnit = ((Node) declaration).findCompilationUnit().orElseThrow(() -> new IllegalStateException(
+                "Declaration is not attached to a compilation unit."
+        ));
+
+        return declaration.getParameters().stream().map(parameter -> {
+            String type = parameter.getTypeAsString();
+
+            String resolvedType = this.resolveImportedClassName(type, compilationUnit, sourceIndex).orElse(null);
+
+            return new AnalyzedParameter(parameter.getNameAsString(), type, resolvedType,
+                    parameter.getAnnotations().stream().map(Object::toString).toList(),
+                    parameter.getAnnotations().stream().map(annotation -> this.analyzeAnnotation(annotation, compilationUnit, sourceIndex)).toList());
+        }).toList();
     }
 
     private List<AnalyzedRecordComponent> analyzeRecordComponents(TypeDeclaration<?> declaration, SourceIndex sourceIndex) {
