@@ -12,6 +12,7 @@ import com.github.javaparser.ast.nodeTypes.NodeWithName;
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.*;
 import io.github.hossensyedriadh.ai_testing_agent.model.AnalyzedProjectSourceFile;
 import io.github.hossensyedriadh.ai_testing_agent.model.InspectedSourceFile;
+import io.github.hossensyedriadh.ai_testing_agent.model.ProjectAnalysisResult;
 import io.github.hossensyedriadh.ai_testing_agent.tool.ProjectInspectionTools;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -37,7 +38,7 @@ public class ProjectSourceAnalyzer {
         this.dependencyAnalyzer = dependencyAnalyzer;
     }
 
-    public Map<String, List<AnalyzedProjectSourceFile>> analyze(Map<String, List<String>> modules) {
+    public ProjectAnalysisResult analyze(Map<String, List<String>> modules) {
         SourceIndex sourceIndex = this.buildSourceIndex();
         Map<String, List<AnalyzedProjectSourceFile>> analyzedModules = new TreeMap<>();
 
@@ -83,7 +84,7 @@ public class ProjectSourceAnalyzer {
             analyzedModules.put(moduleName, analyzedFiles);
         });
 
-        return analyzedModules;
+        return new ProjectAnalysisResult(analyzedModules, sourceIndex);
     }
 
     public List<String> discoverSourceFiles() {
@@ -158,7 +159,14 @@ public class ProjectSourceAnalyzer {
             compilationUnit.findAll(ClassOrInterfaceDeclaration.class).forEach(classDeclaration -> {
                 String fullyQualifiedClassName = this.getFullyQualifiedClassName(classDeclaration, packageName);
 
-                if (!classDeclaration.getExtendedTypes().isEmpty()) {
+                if (classDeclaration.isInterface()) {
+                    classDeclaration.getExtendedTypes().forEach(extendedType -> {
+                        String interfaceName = extendedType.getNameAsString();
+
+                        this.sourceCodeAnalyzer.resolveImportedClassName(interfaceName, compilationUnit, sourceIndex)
+                                .ifPresent(fullyQualifiedInterfaceName -> sourceIndex.addInterface(fullyQualifiedClassName, fullyQualifiedInterfaceName));
+                    });
+                } else if (!classDeclaration.getExtendedTypes().isEmpty()) {
                     String superClassName = classDeclaration.getExtendedTypes().getFirst().orElseThrow().getNameAsString();
 
                     this.sourceCodeAnalyzer.resolveImportedClassName(superClassName, compilationUnit, sourceIndex)

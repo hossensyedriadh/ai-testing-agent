@@ -3,6 +3,7 @@ package io.github.hossensyedriadh.ai_testing_agent.service;
 import com.github.javaparser.ParseProblemException;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.ImportDeclaration;
 import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
 import com.github.javaparser.ast.body.MethodDeclaration;
@@ -14,10 +15,14 @@ import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedMethod;
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedParameter;
+import io.github.hossensyedriadh.ai_testing_agent.analyzer.SourceIndex;
+import io.github.hossensyedriadh.ai_testing_agent.model.AnalyzedProjectSourceFile;
 import io.github.hossensyedriadh.ai_testing_agent.model.ExecutableTestCase;
 import io.github.hossensyedriadh.ai_testing_agent.model.GeneratedTestClass;
+import io.github.hossensyedriadh.ai_testing_agent.model.InspectedSourceFile;
 import org.springframework.stereotype.Service;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -60,7 +65,8 @@ public class GeneratedTestClassValidator {
             Map.entry("HashMap", Set.of("AbstractMap", "Map", "Cloneable", "Serializable", "Object"))
     );
 
-    public void validate(GeneratedTestClass generatedTestClass, ExecutableTestCase testCase, AnalyzedMethod targetMethod) {
+    public void validate(GeneratedTestClass generatedTestClass, ExecutableTestCase testCase, AnalyzedMethod targetMethod,
+                         List<AnalyzedProjectSourceFile> analyzedProjectSourceFiles, SourceIndex sourceIndex) {
         if (generatedTestClass == null || generatedTestClass.sourceCode() == null || generatedTestClass.sourceCode().isBlank()) {
             throw new IllegalArgumentException("Generated test class must contain source code.");
         }
@@ -86,6 +92,8 @@ public class GeneratedTestClassValidator {
         } catch (ParseProblemException exception) {
             throw new IllegalArgumentException("Generated test source code is not valid Java.", exception);
         }
+
+        CompilationUnit targetCompilationUnit = this.parseTargetCompilationUnit(analyzedProjectSourceFiles);
 
         String actualPackageName = compilationUnit.getPackageDeclaration().map(NodeWithName::getNameAsString).orElse("");
 
@@ -135,11 +143,30 @@ public class GeneratedTestClassValidator {
                         .map(body -> body.findAll(MethodCallExpr.class).stream()
                                 .anyMatch(methodCall -> methodCall.getNameAsString().equals(targetMethod.name())
                                         && methodCall.getArguments().size() == expectedArgumentCount
-                                        && this.hasCompatibleArgumentTypes(methodCall, targetMethod, method, testClass)))
+                                        && this.hasCompatibleArgumentTypes(methodCall, targetMethod, method, testClass,
+                                        compilationUnit, targetCompilationUnit, sourceIndex)))
                         .orElse(false));
 
         if (!testMethodInvokesTargetMethod) {
             throw new IllegalArgumentException("Generated test source does not invoke the expected target method with the expected number of compatible arguments inside a JUnit @Test method.");
+        }
+    }
+
+    private CompilationUnit parseTargetCompilationUnit(List<AnalyzedProjectSourceFile> analyzedProjectSourceFiles) {
+        if (analyzedProjectSourceFiles == null || analyzedProjectSourceFiles.isEmpty()) {
+            return null;
+        }
+
+        InspectedSourceFile inspectedSourceFile = analyzedProjectSourceFiles.getFirst().inspectedSourceFile();
+
+        if (inspectedSourceFile == null || inspectedSourceFile.sourceCode() == null || inspectedSourceFile.sourceCode().isBlank()) {
+            return null;
+        }
+
+        try {
+            return StaticJavaParser.parse(inspectedSourceFile.sourceCode());
+        } catch (ParseProblemException exception) {
+            throw new IllegalArgumentException("Analyzed target source code is not valid Java.", exception);
         }
     }
 
@@ -210,12 +237,14 @@ public class GeneratedTestClassValidator {
                 .replaceAll("(?:[a-zA-Z_$][\\w$]*\\.)+([A-Z_$][\\w$]*)", "$1");
     }
 
-    private boolean hasCompatibleArgumentTypes(MethodCallExpr methodCall, AnalyzedMethod targetMethod, MethodDeclaration testMethod, ClassOrInterfaceDeclaration testClass) {
+    private boolean hasCompatibleArgumentTypes(MethodCallExpr methodCall, AnalyzedMethod targetMethod, MethodDeclaration testMethod, ClassOrInterfaceDeclaration testClass,
+                                               CompilationUnit testCompilationUnit, CompilationUnit targetCompilationUnit, SourceIndex sourceIndex) {
         for (int i = 0; i < methodCall.getArguments().size(); i++) {
             String actualType = this.inferExpressionType(methodCall.getArgument(i), methodCall, testMethod, testClass);
             String expectedType = this.getParameterType(targetMethod.parameters().get(i));
 
-            if (actualType != null && expectedType != null && !this.isCompatibleType(actualType, expectedType)) {
+            if (actualType != null && expectedType != null
+                    && !this.isCompatibleType(actualType, expectedType, testCompilationUnit, targetCompilationUnit, sourceIndex)) {
                 return false;
             }
         }
@@ -412,6 +441,30 @@ public class GeneratedTestClassValidator {
         return null;
     }
 
+    private boolean isCompatibleType(String actualType, String expectedType,
+                                     CompilationUnit testCompilationUnit, CompilationUnit targetCompilationUnit,
+                                     SourceIndex sourceIndex) {
+        String actualProjectType = this.resolveProjectType(actualType, testCompilationUnit, sourceIndex);
+        String expectedProjectType = this.resolveProjectType(expectedType, targetCompilationUnit, sourceIndex);
+
+        boolean actualIsProjectType = actualProjectType != null && sourceIndex.containsClass(actualProjectType);
+        boolean expectedIsProjectType = expectedProjectType != null && sourceIndex.containsClass(expectedProjectType);
+
+        if (actualIsProjectType && expectedIsProjectType) {
+            return sourceIndex.isAssignableTo(actualProjectType, expectedProjectType);
+        }
+
+        if (actualIsProjectType && expectedProjectType != null) {
+            return sourceIndex.isAssignableTo(actualProjectType, expectedProjectType);
+        }
+
+        if (expectedIsProjectType) {
+            return false;
+        }
+
+        return this.isCompatibleType(actualType, expectedType);
+    }
+
     private boolean isCompatibleType(String actualType, String expectedType) {
         actualType = this.normalizeTypeName(actualType);
         expectedType = this.normalizeTypeName(expectedType);
@@ -451,6 +504,77 @@ public class GeneratedTestClassValidator {
         }
 
         return false;
+    }
+
+    private String resolveProjectType(String typeName, CompilationUnit compilationUnit, SourceIndex sourceIndex) {
+        if (typeName == null || typeName.isBlank()) {
+            return null;
+        }
+
+        String normalizedType = typeName.trim();
+
+        int genericStart = normalizedType.indexOf('<');
+        if (genericStart >= 0) {
+            normalizedType = normalizedType.substring(0, genericStart);
+        }
+
+        if (normalizedType.endsWith("[]")) {
+            normalizedType = normalizedType.substring(0, normalizedType.length() - 2);
+        }
+
+        if (sourceIndex.containsClass(normalizedType)) {
+            return normalizedType;
+        }
+
+        String simpleName = normalizedType.substring(normalizedType.lastIndexOf('.') + 1);
+
+        if (compilationUnit == null) {
+            return null;
+        }
+
+        for (ImportDeclaration importDeclaration : compilationUnit.getImports()) {
+            if (importDeclaration.isStatic() || importDeclaration.isAsterisk()) {
+                continue;
+            }
+
+            String importedClass = importDeclaration.getNameAsString();
+
+            if (importedClass.endsWith("." + simpleName)) {
+                return importedClass;
+            }
+        }
+
+        String packageName = compilationUnit.getPackageDeclaration().map(NodeWithName::getNameAsString)
+                .orElse("");
+
+        if (!packageName.isBlank()) {
+            String samePackageClass = packageName + "." + simpleName;
+
+            if (sourceIndex.containsClass(samePackageClass)) {
+                return samePackageClass;
+            }
+        }
+
+        Set<String> wildcardImportMatches = new HashSet<>();
+
+        for (ImportDeclaration importDeclaration : compilationUnit.getImports()) {
+            if (importDeclaration.isStatic() || !importDeclaration.isAsterisk()) {
+                continue;
+            }
+
+            String importedPackage = importDeclaration.getNameAsString();
+            String candidate = importedPackage + "." + simpleName;
+
+            if (sourceIndex.containsClass(candidate)) {
+                wildcardImportMatches.add(candidate);
+            }
+        }
+
+        if (wildcardImportMatches.size() == 1) {
+            return wildcardImportMatches.iterator().next();
+        }
+
+        return null;
     }
 
     private String toPrimitiveType(String typeName) {

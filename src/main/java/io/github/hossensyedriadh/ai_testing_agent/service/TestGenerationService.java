@@ -1,6 +1,7 @@
 package io.github.hossensyedriadh.ai_testing_agent.service;
 
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedMethod;
+import io.github.hossensyedriadh.ai_testing_agent.analyzer.SourceIndex;
 import io.github.hossensyedriadh.ai_testing_agent.model.AnalyzedProjectSourceFile;
 import io.github.hossensyedriadh.ai_testing_agent.model.GeneratedTestClass;
 import io.github.hossensyedriadh.ai_testing_agent.model.TestGenerationRequest;
@@ -51,7 +52,7 @@ public class TestGenerationService {
             16. Return only structured JSON matching the GeneratedTestClass schema.
             """;
 
-    public GeneratedTestClass generate(TestGenerationRequest request) {
+    public GeneratedTestClass generate(TestGenerationRequest request, SourceIndex sourceIndex) {
         if (request == null || request.testCase() == null || request.analyzedProjectSourceFiles() == null || request.analyzedProjectSourceFiles().isEmpty()) {
             throw new IllegalArgumentException("Test generation request must contain a test case and analyzed source files.");
         }
@@ -73,7 +74,7 @@ public class TestGenerationService {
 
         AnalyzedMethod targetMethod = this.findTargetMethod(request);
 
-        this.generatedTestClassValidator.validate(generatedTestClass, request.testCase(), targetMethod);
+        this.generatedTestClassValidator.validate(generatedTestClass, request.testCase(), targetMethod, request.analyzedProjectSourceFiles(), sourceIndex);
 
         return generatedTestClass;
     }

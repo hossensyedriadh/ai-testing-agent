@@ -1,9 +1,6 @@
 package io.github.hossensyedriadh.ai_testing_agent.service;
 
-import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedMethod;
-import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedParameter;
-import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedSourceFile;
-import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedType;
+import io.github.hossensyedriadh.ai_testing_agent.analyzer.*;
 import io.github.hossensyedriadh.ai_testing_agent.model.*;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,6 +90,7 @@ class TestGenerationServiceTest {
 
         AnalyzedProjectSourceFile accountService = createSourceFile("com.example", "AccountService");
         TestGenerationRequest request = createRequest("AccountService", List.of(accountService));
+        SourceIndex sourceIndex = new SourceIndex();
 
         GeneratedTestClass generatedTestClass = new GeneratedTestClass("TC-1", "AccountService", "com.example",
                 "AccountServiceTest",
@@ -102,12 +100,13 @@ class TestGenerationServiceTest {
         Mockito.when(chatClient.prompt().system(ArgumentMatchers.anyString()).user(ArgumentMatchers.anyString()).call().entity(GeneratedTestClass.class))
                 .thenReturn(generatedTestClass);
 
-        GeneratedTestClass result = this.testGenerationService.generate(request);
+        GeneratedTestClass result = this.testGenerationService.generate(request, sourceIndex);
 
         Assertions.assertSame(generatedTestClass, result);
 
         AnalyzedMethod targetMethod = this.testGenerationService.findTargetMethod(request);
-        Mockito.verify(this.generatedTestClassValidator).validate(generatedTestClass, request.testCase(), targetMethod);
+        Mockito.verify(this.generatedTestClassValidator).validate(generatedTestClass, request.testCase(), targetMethod,
+                request.analyzedProjectSourceFiles(), sourceIndex);
     }
 
     @Test

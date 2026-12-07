@@ -88,4 +88,44 @@ public class SourceIndex {
     public Set<String> findInterfaces(String fullyQualifiedClassName) {
         return this.interfaces.getOrDefault(fullyQualifiedClassName, Set.of());
     }
+
+    public boolean isAssignableTo(String actualType, String expectedType) {
+        return this.isAssignableTo(actualType, expectedType, new HashSet<>());
+    }
+
+    private boolean isAssignableTo(String actualType, String expectedType, Set<String> visitedTypes) {
+        if (actualType.equals(expectedType)) {
+            return true;
+        }
+
+        if (!visitedTypes.add(actualType)) {
+            return false;
+        }
+
+        Optional<String> superClass = this.findSuperClass(actualType);
+
+        if (superClass.isPresent() && this.isAssignableTo(superClass.get(), expectedType, visitedTypes)) {
+            return true;
+        }
+
+        for (String interfaceName : this.findInterfaces(actualType)) {
+            if (this.isAssignableTo(interfaceName, expectedType, visitedTypes)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public Set<String> findClassesBySimpleName(String simpleName) {
+        Set<String> matchingClasses = new HashSet<>();
+
+        for (String fullyQualifiedClassName : this.classes) {
+            if (fullyQualifiedClassName.substring(fullyQualifiedClassName.lastIndexOf('.') + 1).equals(simpleName)) {
+                matchingClasses.add(fullyQualifiedClassName);
+            }
+        }
+
+        return matchingClasses;
+    }
 }

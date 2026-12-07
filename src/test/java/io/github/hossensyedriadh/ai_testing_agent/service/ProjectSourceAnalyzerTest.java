@@ -1,8 +1,8 @@
-
 package io.github.hossensyedriadh.ai_testing_agent.service;
 
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.*;
 import io.github.hossensyedriadh.ai_testing_agent.model.AnalyzedProjectSourceFile;
+import io.github.hossensyedriadh.ai_testing_agent.model.ProjectAnalysisResult;
 import io.github.hossensyedriadh.ai_testing_agent.tool.ProjectInspectionTools;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,12 +60,12 @@ class ProjectSourceAnalyzerTest {
 
         Mockito.when(this.dependencyAnalyzer.analyze(accountService)).thenReturn(List.of(dependency));
 
-        Map<String, List<AnalyzedProjectSourceFile>> result = this.projectSourceAnalyzer.analyze(Map.of("account", List.of(filePath)));
+        ProjectAnalysisResult result = this.projectSourceAnalyzer.analyze(Map.of("account", List.of(filePath)));
 
-        Assertions.assertEquals(1, result.size());
-        Assertions.assertTrue(result.containsKey("account"));
+        Assertions.assertEquals(1, result.analyzedModules().size());
+        Assertions.assertTrue(result.analyzedModules().containsKey("account"));
 
-        List<AnalyzedProjectSourceFile> analyzedFiles = result.get("account");
+        List<AnalyzedProjectSourceFile> analyzedFiles = result.analyzedModules().get("account");
 
         Assertions.assertEquals(1, analyzedFiles.size());
 
@@ -121,9 +121,9 @@ class ProjectSourceAnalyzerTest {
 
         Mockito.when(this.dependencyAnalyzer.analyze(accountMapper)).thenReturn(List.of(mapperDependency));
 
-        Map<String, List<AnalyzedProjectSourceFile>> result = this.projectSourceAnalyzer.analyze(Map.of("account", List.of(filePath)));
+        ProjectAnalysisResult result = this.projectSourceAnalyzer.analyze(Map.of("account", List.of(filePath)));
 
-        AnalyzedProjectSourceFile analyzedFile = result.get("account").getFirst();
+        AnalyzedProjectSourceFile analyzedFile = result.analyzedModules().get("account").getFirst();
 
         Assertions.assertEquals(2, analyzedFile.typeDependencies().size());
 
@@ -153,10 +153,10 @@ class ProjectSourceAnalyzerTest {
 
         Mockito.when(this.projectInspectionTools.inspectJavaSourceFile(filePath)).thenReturn(sourceCode);
 
-        Map<String, List<AnalyzedProjectSourceFile>> result = this.projectSourceAnalyzer.analyze(Map.of("account", List.of(filePath)));
+        ProjectAnalysisResult result = this.projectSourceAnalyzer.analyze(Map.of("account", List.of(filePath)));
 
-        Assertions.assertTrue(result.containsKey("account"));
-        Assertions.assertTrue(result.get("account").isEmpty());
+        Assertions.assertTrue(result.analyzedModules().containsKey("account"));
+        Assertions.assertTrue(result.analyzedModules().get("account").isEmpty());
 
         Mockito.verify(this.sourceCodeAnalyzer, Mockito.never()).analyze(ArgumentMatchers.anyString(), ArgumentMatchers.anyString(), ArgumentMatchers.any(SourceIndex.class));
 
@@ -171,12 +171,12 @@ class ProjectSourceAnalyzerTest {
 
         Mockito.when(this.projectInspectionTools.inspectJavaSourceFile(filePath)).thenReturn("Error: Unable to inspect source file");
 
-        Map<String, List<AnalyzedProjectSourceFile>> result = this.projectSourceAnalyzer.analyze(
+        ProjectAnalysisResult result = this.projectSourceAnalyzer.analyze(
                 Map.of("account", List.of(filePath))
         );
 
-        Assertions.assertTrue(result.containsKey("account"));
-        Assertions.assertTrue(result.get("account").isEmpty());
+        Assertions.assertTrue(result.analyzedModules().containsKey("account"));
+        Assertions.assertTrue(result.analyzedModules().get("account").isEmpty());
 
         Mockito.verifyNoInteractions(this.sourceCodeAnalyzer);
         Mockito.verifyNoInteractions(this.dependencyAnalyzer);
@@ -200,12 +200,10 @@ class ProjectSourceAnalyzerTest {
                         ArgumentMatchers.eq(sourceCode), ArgumentMatchers.any(SourceIndex.class)))
                 .thenThrow(new RuntimeException("Source analysis failed"));
 
-        Map<String, List<AnalyzedProjectSourceFile>> result = this.projectSourceAnalyzer.analyze(
-                Map.of("account", List.of(filePath))
-        );
+        ProjectAnalysisResult result = this.projectSourceAnalyzer.analyze(Map.of("account", List.of(filePath)));
 
-        Assertions.assertTrue(result.containsKey("account"));
-        Assertions.assertTrue(result.get("account").isEmpty());
+        Assertions.assertTrue(result.analyzedModules().containsKey("account"));
+        Assertions.assertTrue(result.analyzedModules().get("account").isEmpty());
 
         Mockito.verify(this.sourceCodeAnalyzer).analyze(ArgumentMatchers.eq(filePath), ArgumentMatchers.eq(sourceCode), ArgumentMatchers.any(SourceIndex.class));
 

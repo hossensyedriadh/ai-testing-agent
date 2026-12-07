@@ -2,8 +2,11 @@ package io.github.hossensyedriadh.ai_testing_agent.service;
 
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedMethod;
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedParameter;
+import io.github.hossensyedriadh.ai_testing_agent.analyzer.SourceIndex;
+import io.github.hossensyedriadh.ai_testing_agent.model.AnalyzedProjectSourceFile;
 import io.github.hossensyedriadh.ai_testing_agent.model.ExecutableTestCase;
 import io.github.hossensyedriadh.ai_testing_agent.model.GeneratedTestClass;
+import io.github.hossensyedriadh.ai_testing_agent.model.InspectedSourceFile;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,17 +15,19 @@ import java.util.List;
 
 class GeneratedTestClassValidatorTest {
     private GeneratedTestClassValidator validator;
+    private SourceIndex sourceIndex;
 
     @BeforeEach
     void setUp() {
         this.validator = new GeneratedTestClassValidator();
+        this.sourceIndex = new SourceIndex();
     }
 
     @Test
     void shouldAcceptValidGeneratedTestClass() {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass("package com.example; import org.junit.jupiter.api.Test; public class AccountServiceTest { private AccountService accountService; @Test void shouldGetAccount() { accountService.getAccount(1L); } }");
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -32,13 +37,13 @@ class GeneratedTestClassValidatorTest {
                 List.of(), List.of()
         );
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
     void shouldRejectNullGeneratedTestClass() {
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(null, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(null, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -47,7 +52,7 @@ class GeneratedTestClassValidatorTest {
                 "AccountServiceTest", null, List.of(), List.of());
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -55,7 +60,7 @@ class GeneratedTestClassValidatorTest {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(" ");
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -63,7 +68,7 @@ class GeneratedTestClassValidatorTest {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass("package com.example; public class AccountServiceTest {");
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -71,7 +76,7 @@ class GeneratedTestClassValidatorTest {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass("package com.other; import org.junit.jupiter.api.Test; public class AccountServiceTest { @Test void shouldGetAccount() {} }");
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -79,7 +84,7 @@ class GeneratedTestClassValidatorTest {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass("package com.example; import org.junit.jupiter.api.Test; class Helper {} public class AccountServiceTest { @Test void shouldGetAccount() {} }");
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -87,7 +92,7 @@ class GeneratedTestClassValidatorTest {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass("package com.example; import org.junit.jupiter.api.Test; public class CustomerServiceTest { @Test void shouldGetCustomer() {} }");
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -95,7 +100,7 @@ class GeneratedTestClassValidatorTest {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass("package com.example; public class AccountServiceTest { void shouldGetAccount() {} }");
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -103,7 +108,7 @@ class GeneratedTestClassValidatorTest {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass("package com.example; import org.junit.jupiter.api.Test; public class AccountServiceTest { @Test void shouldGetAccount() {} }");
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -126,7 +131,7 @@ class GeneratedTestClassValidatorTest {
                         """
         );
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -136,7 +141,7 @@ class GeneratedTestClassValidatorTest {
         );
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -158,7 +163,7 @@ class GeneratedTestClassValidatorTest {
                         """
         );
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -167,7 +172,7 @@ class GeneratedTestClassValidatorTest {
                 "package com.example; import org.junit.jupiter.api.Test; public class AccountServiceTest { private AccountService accountService; @Test void shouldGetAccount() { accountService.getAccount(1L); } }"
         );
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount"), this.createTargetMethod()));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -190,7 +195,7 @@ class GeneratedTestClassValidatorTest {
         );
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -213,7 +218,7 @@ class GeneratedTestClassValidatorTest {
         );
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -240,42 +245,42 @@ class GeneratedTestClassValidatorTest {
     void shouldAcceptThisFieldAccessForCompatibleParameterType() {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithField("private Long accountId = 1L;", "this.accountId"));
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
     void shouldRejectThisFieldAccessForIncompatibleParameterType() {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithField("private String accountId = \"ACC-001\";", "this.accountId"));
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
     void shouldAcceptBareFieldAccessForCompatibleParameterType() {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithField("private Long accountId = 1L;", "accountId"));
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
     void shouldAcceptUnresolvedThisFieldAccess() {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSource("accountService.getAccount(this.accountId);"));
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
     void shouldAcceptVarInitializedFromCompatibleTypedLocalVariable() {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithLocals("Long accountId = 1L; var anotherAccountId = accountId;", "anotherAccountId"));
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
     void shouldRejectVarInitializedFromIncompatibleTypedLocalVariable() {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithLocals("String accountId = \"ACC-001\"; var anotherAccountId = accountId;", "anotherAccountId"));
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -283,14 +288,14 @@ class GeneratedTestClassValidatorTest {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithLocals("Long accountId = 1L; var firstAccountId = accountId; var secondAccountId = firstAccountId;",
                 "secondAccountId"));
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
     void shouldAcceptCircularVarReferencesWithoutCrashing() {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithLocals("var firstAccountId = secondAccountId; var secondAccountId = firstAccountId;", "firstAccountId"));
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -314,7 +319,7 @@ class GeneratedTestClassValidatorTest {
         );
 
         Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
-                this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -340,7 +345,7 @@ class GeneratedTestClassValidatorTest {
         );
 
         Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
-                this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -363,7 +368,7 @@ class GeneratedTestClassValidatorTest {
 
         Assertions.assertDoesNotThrow(() -> this.validator.validate(
                 this.createGeneratedTestClass(sourceCode),
-                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex
         ));
     }
 
@@ -391,7 +396,7 @@ class GeneratedTestClassValidatorTest {
         );
 
         Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
-                this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -416,7 +421,7 @@ class GeneratedTestClassValidatorTest {
                 """;
 
         Assertions.assertDoesNotThrow(() -> this.validator.validate(this.createGeneratedTestClass(sourceCode),
-                this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -442,7 +447,7 @@ class GeneratedTestClassValidatorTest {
                 """;
 
         Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(sourceCode),
-                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex
         ));
     }
 
@@ -471,7 +476,7 @@ class GeneratedTestClassValidatorTest {
 
         Assertions.assertDoesNotThrow(() -> this.validator.validate(
                 this.createGeneratedTestClass(sourceCode),
-                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex
         ));
     }
 
@@ -502,7 +507,7 @@ class GeneratedTestClassValidatorTest {
                 """;
 
         Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(sourceCode),
-                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex
         ));
     }
 
@@ -530,7 +535,7 @@ class GeneratedTestClassValidatorTest {
                 """;
 
         Assertions.assertDoesNotThrow(() -> this.validator.validate(this.createGeneratedTestClass(sourceCode),
-                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex
         ));
     }
 
@@ -557,7 +562,7 @@ class GeneratedTestClassValidatorTest {
                 """;
 
         Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(sourceCode),
-                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod(), List.of(), this.sourceIndex
         ));
     }
 
@@ -613,25 +618,25 @@ class GeneratedTestClassValidatorTest {
     @Test
     void shouldRejectTargetMethodNameMismatch() {
         Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(this.createTestSource("accountService.getAccount(1L);")), this.createTestCase("findAccount(Long)"),
-                this.createTargetMethod()));
+                this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
     void shouldRejectTargetMethodParameterCountMismatch() {
         Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(this.createTestSource("accountService.getAccount(1L);")),
-                this.createTestCase("getAccount(Long, String)"), this.createTargetMethod()));
+                this.createTestCase("getAccount(Long, String)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
     void shouldRejectTargetMethodParameterTypeMismatch() {
         Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(this.createTestSource("accountService.getAccount(1L);")),
-                this.createTestCase("getAccount(String)"), this.createTargetMethod()));
+                this.createTestCase("getAccount(String)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
     void shouldAcceptFullyQualifiedParameterType() {
         Assertions.assertDoesNotThrow(() -> this.validator.validate(this.createGeneratedTestClass(this.createTestSource("accountService.getAccount(1L);")),
-                this.createTestCase("getAccount(java.lang.Long)"), this.createTargetMethod()));
+                this.createTestCase("getAccount(java.lang.Long)"), this.createTargetMethod(), List.of(), this.sourceIndex));
     }
 
     @Test
@@ -640,7 +645,7 @@ class GeneratedTestClassValidatorTest {
 
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSource("accountService.getAccount(null, null);"));
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long, Long)"), targetMethod));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long, Long)"), targetMethod, List.of(), this.sourceIndex));
     }
 
     @Test
@@ -650,7 +655,224 @@ class GeneratedTestClassValidatorTest {
         GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSource("accountService.findAccounts(null);"));
 
         Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
-                this.createTestCase("findAccounts(java.util.Map<java.lang.String, java.util.List<java.lang.Long>>)"), targetMethod));
+                this.createTestCase("findAccounts(java.util.Map<java.lang.String, java.util.List<java.lang.Long>>)"), targetMethod, List.of(), this.sourceIndex));
+    }
+
+    @Test
+    void shouldAcceptCustomClassExtendingAnotherCustomClass() {
+        this.sourceIndex.addClass("com.example.domain.Account");
+        this.sourceIndex.addClass("com.example.domain.SavingsAccount");
+        this.sourceIndex.addSuperClass("com.example.domain.SavingsAccount", "com.example.domain.Account");
+
+        GeneratedTestClass generatedTestClass = this.createCustomTypeTest(
+                "import com.example.domain.SavingsAccount;",
+                "new SavingsAccount()"
+        );
+
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("Account");
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
+                this.createTestCase(targetMethod), targetMethod,
+                List.of(this.createTargetSource("package com.example.domain; public class AccountService { public void getAccount(Account account) {} }")),
+                this.sourceIndex));
+    }
+
+    @Test
+    void shouldAcceptCustomClassImplementingCustomInterface() {
+        this.sourceIndex.addClass("com.example.contract.AccountRepository");
+        this.sourceIndex.addClass("com.example.repository.SavingsAccountRepository");
+        this.sourceIndex.addInterface("com.example.repository.SavingsAccountRepository", "com.example.contract.AccountRepository");
+
+        GeneratedTestClass generatedTestClass = this.createCustomTypeTest(
+                "import com.example.repository.SavingsAccountRepository;",
+                "new SavingsAccountRepository()"
+        );
+
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("AccountRepository");
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
+                this.createTestCase(targetMethod), targetMethod,
+                List.of(this.createTargetSource("""
+                        package com.example.domain;
+                        
+                        import com.example.contract.AccountRepository;
+                        
+                        public class AccountService {
+                            public void getAccount(AccountRepository repository) {}
+                        }
+                        """)),
+                this.sourceIndex));
+    }
+
+    @Test
+    void shouldAcceptCustomClassWithMultiLevelInheritance() {
+        this.sourceIndex.addClass("com.example.domain.Account");
+        this.sourceIndex.addClass("com.example.domain.PremiumAccount");
+        this.sourceIndex.addClass("com.example.domain.SavingsAccount");
+
+        this.sourceIndex.addSuperClass("com.example.domain.PremiumAccount", "com.example.domain.Account");
+        this.sourceIndex.addSuperClass("com.example.domain.SavingsAccount", "com.example.domain.PremiumAccount");
+
+        GeneratedTestClass generatedTestClass = this.createCustomTypeTest(
+                "import com.example.domain.SavingsAccount;",
+                "new SavingsAccount()"
+        );
+
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("Account");
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
+                this.createTestCase(targetMethod), targetMethod,
+                List.of(this.createTargetSource("package com.example.domain; public class AccountService { public void getAccount(Account account) {} }")),
+                this.sourceIndex));
+    }
+
+    @Test
+    void shouldRejectUnrelatedCustomClasses() {
+        this.sourceIndex.addClass("com.example.domain.Account");
+        this.sourceIndex.addClass("com.example.customer.Customer");
+
+        GeneratedTestClass generatedTestClass = this.createCustomTypeTest(
+                "import com.example.customer.Customer;",
+                "new Customer()"
+        );
+
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("Account");
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(generatedTestClass,
+                this.createTestCase(targetMethod), targetMethod,
+                List.of(this.createTargetSource("package com.example.domain; public class AccountService { public void getAccount(Account account) {} }")),
+                this.sourceIndex));
+    }
+
+    @Test
+    void shouldResolveCustomTypeFromSamePackage() {
+        this.sourceIndex.addClass("com.example.domain.Account");
+        this.sourceIndex.addClass("com.example.SavingsAccount");
+        this.sourceIndex.addSuperClass("com.example.SavingsAccount", "com.example.domain.Account");
+
+        String sourceCode = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                import com.example.domain.AccountService;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        accountService.getAccount(new SavingsAccount());
+                    }
+                }
+                """;
+
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(sourceCode);
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("Account");
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
+                this.createTestCase(targetMethod), targetMethod,
+                List.of(this.createTargetSource("package com.example.domain; public class AccountService { public void getAccount(Account account) {} }")),
+                this.sourceIndex));
+    }
+
+    @Test
+    void shouldResolveCustomTypeFromExplicitImport() {
+        this.sourceIndex.addClass("com.example.domain.Account");
+        this.sourceIndex.addClass("com.example.customer.SavingsAccount");
+        this.sourceIndex.addSuperClass("com.example.customer.SavingsAccount", "com.example.domain.Account");
+
+        GeneratedTestClass generatedTestClass = this.createCustomTypeTest(
+                "import com.example.customer.SavingsAccount;",
+                "new SavingsAccount()"
+        );
+
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("Account");
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
+                this.createTestCase(targetMethod), targetMethod,
+                List.of(this.createTargetSource("package com.example.domain; public class AccountService { public void getAccount(Account account) {} }")),
+                this.sourceIndex));
+    }
+
+    @Test
+    void shouldResolveCustomTypeFromWildcardImport() {
+        this.sourceIndex.addClass("com.example.domain.Account");
+        this.sourceIndex.addClass("com.example.customer.SavingsAccount");
+        this.sourceIndex.addSuperClass("com.example.customer.SavingsAccount", "com.example.domain.Account");
+
+        GeneratedTestClass generatedTestClass = this.createCustomTypeTest(
+                "import com.example.customer.*;",
+                "new SavingsAccount()"
+        );
+
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("Account");
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
+                this.createTestCase(targetMethod), targetMethod,
+                List.of(this.createTargetSource("package com.example.domain; public class AccountService { public void getAccount(Account account) {} }")),
+                this.sourceIndex));
+    }
+
+    @Test
+    void shouldRejectAmbiguousCustomTypeFromWildcardImports() {
+        this.sourceIndex.addClass("com.example.domain.Account");
+        this.sourceIndex.addClass("com.example.customer.SavingsAccount");
+        this.sourceIndex.addClass("com.example.other.SavingsAccount");
+
+        this.sourceIndex.addSuperClass("com.example.customer.SavingsAccount", "com.example.domain.Account");
+
+        GeneratedTestClass generatedTestClass = this.createCustomTypeTest(
+                """
+                        import com.example.customer.*;
+                        import com.example.other.*;
+                        """,
+                "new SavingsAccount()"
+        );
+
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("Account");
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(generatedTestClass,
+                this.createTestCase(targetMethod), targetMethod,
+                List.of(this.createTargetSource("package com.example.domain; public class AccountService { public void getAccount(Account account) {} }")),
+                this.sourceIndex));
+    }
+
+    private GeneratedTestClass createCustomTypeTest(String imports, String argument) {
+        String sourceCode = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                import com.example.domain.AccountService;
+                %s
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        accountService.getAccount(%s);
+                    }
+                }
+                """.formatted(imports, argument);
+
+        return this.createGeneratedTestClass(sourceCode);
+    }
+
+    private AnalyzedProjectSourceFile createTargetSource(String sourceCode) {
+        return new AnalyzedProjectSourceFile(
+                new InspectedSourceFile("AccountService.java", sourceCode),
+                null,
+                List.of()
+        );
+    }
+
+    private AnalyzedMethod createCustomTargetMethod(String parameterType) {
+        AnalyzedParameter parameter = new AnalyzedParameter(
+                "account", parameterType, null, List.of(), List.of()
+        );
+
+        return new AnalyzedMethod("getAccount", "AccountService", List.of("public"),
+                List.of(), List.of(), List.of(parameter), "", List.of(), null, null);
     }
 
     private String createTestSourceWithField(String fieldDeclaration, String argument) {
@@ -703,7 +925,7 @@ class GeneratedTestClassValidatorTest {
                 this.createTestSource("accountService.getAccount(" + argument + ");")
         );
 
-        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase(targetMethod), targetMethod));
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase(targetMethod), targetMethod, List.of(), this.sourceIndex));
     }
 
     private void assertArgumentRejected(String argument, AnalyzedMethod targetMethod) {
@@ -712,7 +934,7 @@ class GeneratedTestClassValidatorTest {
         );
 
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> this.validator.validate(generatedTestClass, this.createTestCase(targetMethod), targetMethod));
+                () -> this.validator.validate(generatedTestClass, this.createTestCase(targetMethod), targetMethod, List.of(), this.sourceIndex));
     }
 
     private String createTestSource(String invocation) {

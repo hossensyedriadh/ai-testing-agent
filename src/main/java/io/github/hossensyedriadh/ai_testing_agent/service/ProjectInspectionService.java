@@ -3,9 +3,11 @@ package io.github.hossensyedriadh.ai_testing_agent.service;
 
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedSourceFile;
 import io.github.hossensyedriadh.ai_testing_agent.model.AnalyzedProjectSourceFile;
+import io.github.hossensyedriadh.ai_testing_agent.model.ProjectAnalysisResult;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -17,17 +19,13 @@ import java.util.stream.Collectors;
 
 @Service
 public class ProjectInspectionService {
-
-    private static final Logger logger =
-            Logger.getLogger(ProjectInspectionService.class.getName());
+    private static final Logger logger = Logger.getLogger(ProjectInspectionService.class.getName());
 
     private final ChatClient chatClient;
     private final ProjectSourceAnalyzer projectSourceAnalyzer;
 
-    public ProjectInspectionService(
-            ChatClient.Builder chatClientBuilder,
-            ProjectSourceAnalyzer projectSourceAnalyzer
-    ) {
+    @Autowired
+    public ProjectInspectionService(ChatClient.Builder chatClientBuilder, ProjectSourceAnalyzer projectSourceAnalyzer) {
         this.chatClient = chatClientBuilder.build();
         this.projectSourceAnalyzer = projectSourceAnalyzer;
     }
@@ -51,7 +49,7 @@ public class ProjectInspectionService {
             - Distinguish verified findings from assumptions.
             """;
 
-    private Map<String, List<AnalyzedProjectSourceFile>> analyzeProject() {
+    private ProjectAnalysisResult analyzeProject() {
         Map<String, List<String>> modules = this.discoverProjectModules();
 
         logger.info("Discovered modules: " + modules.keySet());
@@ -62,9 +60,9 @@ public class ProjectInspectionService {
     public String inspect(String question) {
         logger.info("Starting project inspection...");
 
-        Map<String, List<AnalyzedProjectSourceFile>> analyzedModules = this.analyzeProject();
+        ProjectAnalysisResult analyzedModules = this.analyzeProject();
 
-        String sourceContext = analyzedModules.entrySet().stream().map(entry -> {
+        String sourceContext = analyzedModules.analyzedModules().entrySet().stream().map(entry -> {
             String files = entry.getValue().stream()
                     .map(file -> """
                             File: %s
@@ -113,9 +111,9 @@ public class ProjectInspectionService {
     }
 
     public Map<String, List<AnalyzedSourceFile>> analyzeProjectStructure() {
-        Map<String, List<AnalyzedProjectSourceFile>> analyzedModules = this.analyzeProject();
+        ProjectAnalysisResult analyzedModules = this.analyzeProject();
 
-        return analyzedModules.entrySet().stream().collect(Collectors.toMap(
+        return analyzedModules.analyzedModules().entrySet().stream().collect(Collectors.toMap(
                 Map.Entry::getKey, entry -> entry.getValue().stream()
                         .map(AnalyzedProjectSourceFile::analyzedSourceFile)
                         .toList(),

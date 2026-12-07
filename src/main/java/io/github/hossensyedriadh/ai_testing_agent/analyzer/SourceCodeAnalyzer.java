@@ -162,7 +162,6 @@ public class SourceCodeAnalyzer {
         return List.of();
     }
 
-
     private List<AnalyzedParameter> analyzeParameters(NodeWithParameters<?> declaration, SourceIndex sourceIndex) {
         CompilationUnit compilationUnit = ((Node) declaration).findCompilationUnit().orElseThrow(() -> new IllegalStateException(
                 "Declaration is not attached to a compilation unit."
