@@ -3,9 +3,14 @@ package io.github.hossensyedriadh.ai_testing_agent.service;
 import com.github.javaparser.ParseProblemException;
 import com.github.javaparser.StaticJavaParser;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.VariableDeclarator;
 import com.github.javaparser.ast.expr.*;
 import com.github.javaparser.ast.nodeTypes.NodeWithName;
+import com.github.javaparser.ast.stmt.BlockStmt;
+import com.github.javaparser.ast.stmt.Statement;
 import com.github.javaparser.ast.type.ClassOrInterfaceType;
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedMethod;
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedParameter;
@@ -37,6 +42,22 @@ public class GeneratedTestClassValidator {
             "int", Set.of("long", "float", "double"),
             "long", Set.of("float", "double"),
             "float", Set.of("double")
+    );
+
+    private static final Map<String, Set<String>> REFERENCE_TYPE_HIERARCHY = Map.ofEntries(
+            Map.entry("String", Set.of("Object", "CharSequence", "Serializable", "Comparable")),
+            Map.entry("Integer", Set.of("Number", "Object", "Serializable", "Comparable")),
+            Map.entry("Long", Set.of("Number", "Object", "Serializable", "Comparable")),
+            Map.entry("Double", Set.of("Number", "Object", "Serializable", "Comparable")),
+            Map.entry("Float", Set.of("Number", "Object", "Serializable", "Comparable")),
+            Map.entry("Short", Set.of("Number", "Object", "Serializable", "Comparable")),
+            Map.entry("Byte", Set.of("Number", "Object", "Serializable", "Comparable")),
+            Map.entry("BigDecimal", Set.of("Number", "Object", "Serializable", "Comparable")),
+            Map.entry("BigInteger", Set.of("Number", "Object", "Serializable", "Comparable")),
+            Map.entry("ArrayList", Set.of("AbstractList", "AbstractCollection", "List", "Collection", "Iterable", "RandomAccess", "Cloneable", "Serializable", "Object")),
+            Map.entry("LinkedList", Set.of("AbstractSequentialList", "AbstractList", "AbstractCollection", "List", "Deque", "Queue", "Collection", "Iterable", "Cloneable", "Serializable", "Object")),
+            Map.entry("HashSet", Set.of("AbstractSet", "AbstractCollection", "Set", "Collection", "Iterable", "Cloneable", "Serializable", "Object")),
+            Map.entry("HashMap", Set.of("AbstractMap", "Map", "Cloneable", "Serializable", "Object"))
     );
 
     public void validate(GeneratedTestClass generatedTestClass, ExecutableTestCase testCase, AnalyzedMethod targetMethod) {
@@ -114,7 +135,7 @@ public class GeneratedTestClassValidator {
                         .map(body -> body.findAll(MethodCallExpr.class).stream()
                                 .anyMatch(methodCall -> methodCall.getNameAsString().equals(targetMethod.name())
                                         && methodCall.getArguments().size() == expectedArgumentCount
-                                        && this.hasCompatibleArgumentTypes(methodCall, targetMethod)))
+                                        && this.hasCompatibleArgumentTypes(methodCall, targetMethod, method, testClass)))
                         .orElse(false));
 
         if (!testMethodInvokesTargetMethod) {
@@ -189,9 +210,9 @@ public class GeneratedTestClassValidator {
                 .replaceAll("(?:[a-zA-Z_$][\\w$]*\\.)+([A-Z_$][\\w$]*)", "$1");
     }
 
-    private boolean hasCompatibleArgumentTypes(MethodCallExpr methodCall, AnalyzedMethod targetMethod) {
+    private boolean hasCompatibleArgumentTypes(MethodCallExpr methodCall, AnalyzedMethod targetMethod, MethodDeclaration testMethod, ClassOrInterfaceDeclaration testClass) {
         for (int i = 0; i < methodCall.getArguments().size(); i++) {
-            String actualType = this.inferLiteralType(methodCall.getArgument(i));
+            String actualType = this.inferExpressionType(methodCall.getArgument(i), methodCall, testMethod, testClass);
             String expectedType = this.getParameterType(targetMethod.parameters().get(i));
 
             if (actualType != null && expectedType != null && !this.isCompatibleType(actualType, expectedType)) {
@@ -202,10 +223,157 @@ public class GeneratedTestClassValidator {
         return true;
     }
 
+    private String inferExpressionType(Expression expression, MethodCallExpr methodCall,
+                                       MethodDeclaration testMethod, ClassOrInterfaceDeclaration testClass) {
+        return this.inferExpressionType(expression, methodCall, testMethod, testClass, new java.util.HashSet<>());
+    }
+
+    private String inferExpressionType(Expression expression, MethodCallExpr methodCall,
+                                       MethodDeclaration testMethod, ClassOrInterfaceDeclaration testClass,
+                                       Set<String> resolvingVariables) {
+        String literalType = this.inferLiteralType(expression);
+
+        if (literalType != null) {
+            return literalType;
+        }
+
+        if (expression instanceof FieldAccessExpr fieldAccessExpr) {
+            if (fieldAccessExpr.getScope() instanceof ThisExpr) {
+                return this.findFieldType(fieldAccessExpr.getNameAsString(), testClass);
+            }
+
+            return null;
+        }
+
+        if (!(expression instanceof NameExpr nameExpr)) {
+            return null;
+        }
+
+        String variableName = nameExpr.getNameAsString();
+
+        if (!resolvingVariables.add(variableName)) {
+            return null;
+        }
+
+        try {
+            String parameterType = testMethod.getParameters().stream()
+                    .filter(parameter -> parameter.getNameAsString().equals(variableName))
+                    .map(parameter -> parameter.getType().asString())
+                    .findFirst()
+                    .orElse(null);
+
+            if (parameterType != null) {
+                return parameterType;
+            }
+
+            VariableDeclarator localVariable = this.findVisibleLocalVariable(variableName, methodCall, testMethod);
+
+            if (localVariable != null) {
+                if (localVariable.getType().asString().equals("var")) {
+                    return localVariable.getInitializer()
+                            .map(initializer -> this.inferExpressionType(initializer, methodCall, testMethod,
+                                    testClass, resolvingVariables))
+                            .orElse(null);
+                }
+
+                return localVariable.getType().asString();
+            }
+
+            return this.findFieldType(variableName, testClass);
+        } finally {
+            resolvingVariables.remove(variableName);
+        }
+    }
+
+    private VariableDeclarator findVisibleLocalVariable(String variableName, MethodCallExpr methodCall,
+                                                        MethodDeclaration testMethod) {
+        List<VariableDeclarator> visibleVariables = testMethod.findAll(VariableDeclarator.class).stream()
+                .filter(variable -> variable.getNameAsString().equals(variableName))
+                .filter(variable -> {
+                    BlockStmt variableBlock = this.findParentBlock(variable);
+                    BlockStmt invocationBlock = this.findParentBlock(methodCall);
+
+                    if (variableBlock == null || invocationBlock == null || !variableBlock.isAncestorOf(methodCall) && !variableBlock.equals(invocationBlock)) {
+                        return false;
+                    }
+
+                    Node variableStatement = variable;
+
+                    while (variableStatement.getParentNode().isPresent() && !variableStatement.getParentNode().get().equals(variableBlock)) {
+                        variableStatement = variableStatement.getParentNode().get();
+                    }
+
+                    Node invocationStatement = methodCall;
+
+                    while (invocationStatement.getParentNode().isPresent() && !invocationStatement.getParentNode().get().equals(variableBlock)) {
+                        invocationStatement = invocationStatement.getParentNode().get();
+                    }
+
+                    if (!(variableStatement instanceof Statement) || !(invocationStatement instanceof Statement)) {
+                        return false;
+                    }
+
+                    int variableIndex = variableBlock.getStatements().indexOf(variableStatement);
+                    int invocationIndex = variableBlock.getStatements().indexOf(invocationStatement);
+
+                    return variableIndex >= 0 && invocationIndex >= 0 && variableIndex < invocationIndex;
+                }).toList();
+
+        VariableDeclarator visibleVariable = null;
+        int deepestBlockDepth = -1;
+
+        for (VariableDeclarator variable : visibleVariables) {
+            BlockStmt variableBlock = this.findParentBlock(variable);
+
+            if (variableBlock == null) {
+                continue;
+            }
+
+            int depth = 0;
+            Node currentNode = variableBlock;
+
+            while (currentNode.getParentNode().isPresent()) {
+                depth++;
+                currentNode = currentNode.getParentNode().get();
+            }
+
+            if (depth > deepestBlockDepth) {
+                visibleVariable = variable;
+                deepestBlockDepth = depth;
+            }
+        }
+
+        return visibleVariable;
+    }
+
+    private BlockStmt findParentBlock(Node node) {
+        Node currentNode = node;
+
+        while (currentNode.getParentNode().isPresent()) {
+            currentNode = currentNode.getParentNode().get();
+
+            if (currentNode instanceof BlockStmt blockStmt) {
+                return blockStmt;
+            }
+        }
+
+        return null;
+    }
+
+    private String findFieldType(String fieldName, ClassOrInterfaceDeclaration testClass) {
+        List<VariableDeclarator> fields = testClass.getFields().stream().flatMap(field -> field.getVariables().stream())
+                .filter(variable -> variable.getNameAsString().equals(fieldName))
+                .toList();
+
+        if (fields.size() == 1) {
+            return fields.getFirst().getType().asString();
+        }
+
+        return null;
+    }
+
     private String getParameterType(AnalyzedParameter parameter) {
-        return parameter.resolvedType() != null && !parameter.resolvedType().isBlank()
-                ? parameter.resolvedType()
-                : parameter.type();
+        return parameter.resolvedType() != null && !parameter.resolvedType().isBlank() ? parameter.resolvedType() : parameter.type();
     }
 
     private String inferLiteralType(Expression expression) {
@@ -262,22 +430,24 @@ public class GeneratedTestClassValidator {
         boolean actualIsPrimitive = PRIMITIVE_WRAPPERS.containsKey(actualType);
         boolean expectedIsPrimitive = PRIMITIVE_WRAPPERS.containsKey(expectedType);
 
-        if (actualPrimitive == null || expectedPrimitive == null) {
-            return false;
+        if (actualPrimitive != null && expectedPrimitive != null) {
+            if (actualIsPrimitive && expectedIsPrimitive) {
+                return actualPrimitive.equals(expectedPrimitive)
+                        || WIDENING_CONVERSIONS.getOrDefault(actualPrimitive, Set.of()).contains(expectedPrimitive);
+            }
+
+            if (actualIsPrimitive) {
+                return PRIMITIVE_WRAPPERS.get(actualPrimitive).equals(expectedType);
+            }
+
+            if (expectedIsPrimitive) {
+                return actualPrimitive.equals(expectedPrimitive)
+                        || WIDENING_CONVERSIONS.getOrDefault(actualPrimitive, Set.of()).contains(expectedPrimitive);
+            }
         }
 
-        if (actualIsPrimitive && expectedIsPrimitive) {
-            return actualPrimitive.equals(expectedPrimitive)
-                    || WIDENING_CONVERSIONS.getOrDefault(actualPrimitive, Set.of()).contains(expectedPrimitive);
-        }
-
-        if (actualIsPrimitive) {
-            return PRIMITIVE_WRAPPERS.get(actualPrimitive).equals(expectedType);
-        }
-
-        if (expectedIsPrimitive) {
-            return actualPrimitive.equals(expectedPrimitive)
-                    || WIDENING_CONVERSIONS.getOrDefault(actualPrimitive, Set.of()).contains(expectedPrimitive);
+        if (!actualIsPrimitive && !expectedIsPrimitive) {
+            return this.isReferenceTypeAssignable(actualType, expectedType);
         }
 
         return false;
@@ -302,6 +472,12 @@ public class GeneratedTestClassValidator {
 
         String normalizedType = typeName.trim().replace("java.lang.", "");
 
+        int genericStart = normalizedType.indexOf('<');
+
+        if (genericStart >= 0) {
+            normalizedType = normalizedType.substring(0, genericStart);
+        }
+
         return normalizedType.substring(normalizedType.lastIndexOf('.') + 1);
     }
 
@@ -309,5 +485,13 @@ public class GeneratedTestClassValidator {
         String annotationName = annotation.getNameAsString();
 
         return annotationName.equals("Test") || annotationName.endsWith(".Test");
+    }
+
+    private boolean isReferenceTypeAssignable(String actualType, String expectedType) {
+        if (expectedType.equals("Object")) {
+            return true;
+        }
+
+        return REFERENCE_TYPE_HIERARCHY.getOrDefault(actualType, Set.of()).contains(expectedType);
     }
 }

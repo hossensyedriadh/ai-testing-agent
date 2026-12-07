@@ -1,4 +1,3 @@
-
 package io.github.hossensyedriadh.ai_testing_agent.service;
 
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.*;
@@ -193,7 +192,7 @@ class TestCaseDesignServiceTest {
     private TestCaseDesign createValidDesign() {
         return new TestCaseDesign(List.of(new ExecutableTestCase("TC-1", "shouldGetAccount", "AccountService",
                 "getAccount(Long)", "UNIT", "Should retrieve an account",
-                "HIGH", List.of("Account exists"), List.of("AccountRepository"), List.of("Invoke getAccount"),
+                "HIGH", List.of("Account exists", "accountId is provided"), List.of("AccountRepository"), List.of("Invoke getAccount using accountId"),
                 "Account should be returned", List.of("AC-1"))), List.of());
     }
 }

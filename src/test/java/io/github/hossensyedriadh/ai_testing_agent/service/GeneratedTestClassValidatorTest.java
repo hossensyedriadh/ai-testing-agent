@@ -237,6 +237,356 @@ class GeneratedTestClassValidatorTest {
     }
 
     @Test
+    void shouldAcceptThisFieldAccessForCompatibleParameterType() {
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithField("private Long accountId = 1L;", "this.accountId"));
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldRejectThisFieldAccessForIncompatibleParameterType() {
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithField("private String accountId = \"ACC-001\";", "this.accountId"));
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldAcceptBareFieldAccessForCompatibleParameterType() {
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithField("private Long accountId = 1L;", "accountId"));
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldAcceptUnresolvedThisFieldAccess() {
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSource("accountService.getAccount(this.accountId);"));
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldAcceptVarInitializedFromCompatibleTypedLocalVariable() {
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithLocals("Long accountId = 1L; var anotherAccountId = accountId;", "anotherAccountId"));
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldRejectVarInitializedFromIncompatibleTypedLocalVariable() {
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithLocals("String accountId = \"ACC-001\"; var anotherAccountId = accountId;", "anotherAccountId"));
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldAcceptChainedVarInitialization() {
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithLocals("Long accountId = 1L; var firstAccountId = accountId; var secondAccountId = firstAccountId;",
+                "secondAccountId"));
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldAcceptCircularVarReferencesWithoutCrashing() {
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(this.createTestSourceWithLocals("var firstAccountId = secondAccountId; var secondAccountId = firstAccountId;", "firstAccountId"));
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass, this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldAcceptVariableDeclaredBeforeTargetInvocation() {
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(
+                """
+                        package com.example;
+                        
+                        import org.junit.jupiter.api.Test;
+                        
+                        public class AccountServiceTest {
+                            private AccountService accountService;
+                        
+                            @Test
+                            void shouldGetAccount() {
+                                accountService.getAccount(accountId);
+                                Long accountId = 1L;
+                            }
+                        }
+                        """
+        );
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldAcceptVariableDeclaredInNestedBlock() {
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(
+                """
+                        package com.example;
+                        
+                        import org.junit.jupiter.api.Test;
+                        
+                        public class AccountServiceTest {
+                            private AccountService accountService;
+                        
+                            @Test
+                            void shouldGetAccount() {
+                                {
+                                    Long accountId = 1L;
+                                    accountService.getAccount(accountId);
+                                }
+                            }
+                        }
+                        """
+        );
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldNotInferVariableDeclaredAfterTargetInvocation() {
+        String sourceCode = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        accountService.getAccount(accountId);
+                        String accountId = "ACC-001";
+                    }
+                }
+                """;
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(
+                this.createGeneratedTestClass(sourceCode),
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+        ));
+    }
+
+    @Test
+    void shouldRejectVariableDeclaredInUnrelatedNestedBlock() {
+        GeneratedTestClass generatedTestClass = this.createGeneratedTestClass(
+                """
+                        package com.example;
+                        
+                        import org.junit.jupiter.api.Test;
+                        
+                        public class AccountServiceTest {
+                            private AccountService accountService;
+                        
+                            @Test
+                            void shouldGetAccount() {
+                                {
+                                    Long accountId = 1L;
+                                }
+                        
+                                accountService.getAccount(accountId);
+                            }
+                        }
+                        """
+        );
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldAcceptVariableDeclaredInEnclosingBlock() {
+        String sourceCode = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        Long accountId = 1L;
+                
+                        {
+                            accountService.getAccount(accountId);
+                        }
+                    }
+                }
+                """;
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(this.createGeneratedTestClass(sourceCode),
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod()));
+    }
+
+    @Test
+    void shouldUseNearestVariableWhenNameIsShadowed() {
+        String sourceCode = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        Long accountId = 1L;
+                
+                        {
+                            String accountId = "ACC-001";
+                            accountService.getAccount(accountId);
+                        }
+                    }
+                }
+                """;
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(sourceCode),
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+        ));
+    }
+
+    @Test
+    void shouldUseOuterVariableAfterInnerBlockEnds() {
+        String sourceCode = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        Long accountId = 1L;
+                
+                        {
+                            String accountId = "ACC-001";
+                        }
+                
+                        accountService.getAccount(accountId);
+                    }
+                }
+                """;
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(
+                this.createGeneratedTestClass(sourceCode),
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+        ));
+    }
+
+    @Test
+    void shouldUseNearestVariableAcrossMultipleNestedBlocks() {
+        String sourceCode = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        Long accountId = 1L;
+                
+                        {
+                            Long accountId = 2L;
+                
+                            {
+                                String accountId = "ACC-001";
+                                accountService.getAccount(accountId);
+                            }
+                        }
+                    }
+                }
+                """;
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(sourceCode),
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+        ));
+    }
+
+    @Test
+    void shouldNotUseVariableDeclaredInSiblingBlock() {
+        String sourceCode = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        {
+                            String accountId = "ACC-001";
+                        }
+                
+                        {
+                            accountService.getAccount(accountId);
+                        }
+                    }
+                }
+                """;
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(this.createGeneratedTestClass(sourceCode),
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+        ));
+    }
+
+    @Test
+    void shouldInferVarTypeFromNearestShadowedVariable() {
+        String sourceCode = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        Long accountId = 1L;
+                
+                        {
+                            var accountId = "ACC-001";
+                            accountService.getAccount(accountId);
+                        }
+                    }
+                }
+                """;
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(sourceCode),
+                this.createTestCase("getAccount(Long)"), this.createTargetMethod()
+        ));
+    }
+
+    @Test
+    void shouldAcceptStringArgumentForObjectParameter() {
+        this.assertArgumentAccepted("\"ACC-001\"", this.createTargetMethod("Object"));
+    }
+
+    @Test
+    void shouldAcceptIntegerArgumentForNumberParameter() {
+        this.assertArgumentAccepted("new Integer(1)", this.createTargetMethod("Number"));
+    }
+
+    @Test
+    void shouldAcceptArrayListArgumentForListParameter() {
+        this.assertArgumentAccepted("new ArrayList<>()", this.createTargetMethod("List<String>"));
+    }
+
+    @Test
+    void shouldAcceptArrayListArgumentForCollectionParameter() {
+        this.assertArgumentAccepted("new ArrayList<>()", this.createTargetMethod("Collection<String>"));
+    }
+
+    @Test
+    void shouldRejectStringArgumentForIntegerParameter() {
+        this.assertArgumentRejected("\"ACC-001\"", this.createTargetMethod("Integer"));
+    }
+
+    @Test
     void shouldAcceptLongObjectCreationForLongParameter() {
         this.assertArgumentAccepted("new Long(1L)", this.createTargetMethod());
     }
@@ -301,6 +651,42 @@ class GeneratedTestClassValidatorTest {
 
         Assertions.assertDoesNotThrow(() -> this.validator.validate(generatedTestClass,
                 this.createTestCase("findAccounts(java.util.Map<java.lang.String, java.util.List<java.lang.Long>>)"), targetMethod));
+    }
+
+    private String createTestSourceWithField(String fieldDeclaration, String argument) {
+        return """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                    %s
+                
+                    @Test
+                    void shouldGetAccount() {
+                        accountService.getAccount(%s);
+                    }
+                }
+                """.formatted(fieldDeclaration, argument);
+    }
+
+    private String createTestSourceWithLocals(String declarations, String argument) {
+        return """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        %s
+                        accountService.getAccount(%s);
+                    }
+                }
+                """.formatted(declarations, argument);
     }
 
     private AnalyzedMethod createTargetMethodWithParameters(String methodName, String... parameterTypes) {
