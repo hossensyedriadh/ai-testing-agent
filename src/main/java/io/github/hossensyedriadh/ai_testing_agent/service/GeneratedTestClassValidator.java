@@ -144,7 +144,7 @@ public class GeneratedTestClassValidator {
                                 .anyMatch(methodCall -> methodCall.getNameAsString().equals(targetMethod.name())
                                         && methodCall.getArguments().size() == expectedArgumentCount
                                         && this.hasCompatibleArgumentTypes(methodCall, targetMethod, method, testClass,
-                                        compilationUnit, targetCompilationUnit, sourceIndex)))
+                                        compilationUnit, targetCompilationUnit, analyzedProjectSourceFiles, sourceIndex)))
                         .orElse(false));
 
         if (!testMethodInvokesTargetMethod) {
@@ -238,9 +238,11 @@ public class GeneratedTestClassValidator {
     }
 
     private boolean hasCompatibleArgumentTypes(MethodCallExpr methodCall, AnalyzedMethod targetMethod, MethodDeclaration testMethod, ClassOrInterfaceDeclaration testClass,
-                                               CompilationUnit testCompilationUnit, CompilationUnit targetCompilationUnit, SourceIndex sourceIndex) {
+                                               CompilationUnit testCompilationUnit, CompilationUnit targetCompilationUnit,
+                                               List<AnalyzedProjectSourceFile> analyzedProjectSourceFiles, SourceIndex sourceIndex) {
         for (int i = 0; i < methodCall.getArguments().size(); i++) {
-            String actualType = this.inferExpressionType(methodCall.getArgument(i), methodCall, testMethod, testClass);
+            String actualType = this.inferExpressionType(methodCall.getArgument(i), methodCall, testMethod, testClass,
+                    testCompilationUnit, analyzedProjectSourceFiles, sourceIndex);
             String expectedType = this.getParameterType(targetMethod.parameters().get(i));
 
             if (actualType != null && expectedType != null
@@ -253,17 +255,33 @@ public class GeneratedTestClassValidator {
     }
 
     private String inferExpressionType(Expression expression, MethodCallExpr methodCall,
-                                       MethodDeclaration testMethod, ClassOrInterfaceDeclaration testClass) {
-        return this.inferExpressionType(expression, methodCall, testMethod, testClass, new java.util.HashSet<>());
+                                       MethodDeclaration testMethod, ClassOrInterfaceDeclaration testClass,
+                                       CompilationUnit testCompilationUnit,
+                                       List<AnalyzedProjectSourceFile> analyzedProjectSourceFiles, SourceIndex sourceIndex) {
+        return this.inferExpressionType(expression, methodCall, testMethod, testClass, testCompilationUnit,
+                analyzedProjectSourceFiles, sourceIndex, new HashSet<>());
     }
 
     private String inferExpressionType(Expression expression, MethodCallExpr methodCall,
                                        MethodDeclaration testMethod, ClassOrInterfaceDeclaration testClass,
+                                       CompilationUnit testCompilationUnit,
+                                       List<AnalyzedProjectSourceFile> analyzedProjectSourceFiles, SourceIndex sourceIndex,
                                        Set<String> resolvingVariables) {
         String literalType = this.inferLiteralType(expression);
 
         if (literalType != null) {
             return literalType;
+        }
+
+        if (expression instanceof MethodCallExpr methodCallExpr) {
+            String testMethodReturnType = this.findTestMethodReturnType(methodCallExpr, testClass);
+
+            if (testMethodReturnType != null) {
+                return testMethodReturnType;
+            }
+
+            return this.findDependencyMethodReturnType(methodCallExpr, methodCall, testMethod, testClass,
+                    testCompilationUnit, analyzedProjectSourceFiles, sourceIndex, resolvingVariables);
         }
 
         if (expression instanceof FieldAccessExpr fieldAccessExpr) {
@@ -272,6 +290,10 @@ public class GeneratedTestClassValidator {
             }
 
             return null;
+        }
+
+        if (expression instanceof ArrayCreationExpr arrayCreationExpr) {
+            return arrayCreationExpr.getElementType().asString() + "[]".repeat(arrayCreationExpr.getLevels().size());
         }
 
         if (!(expression instanceof NameExpr nameExpr)) {
@@ -301,7 +323,7 @@ public class GeneratedTestClassValidator {
                 if (localVariable.getType().asString().equals("var")) {
                     return localVariable.getInitializer()
                             .map(initializer -> this.inferExpressionType(initializer, methodCall, testMethod,
-                                    testClass, resolvingVariables))
+                                    testClass, testCompilationUnit, analyzedProjectSourceFiles, sourceIndex, resolvingVariables))
                             .orElse(null);
                 }
 
@@ -312,6 +334,154 @@ public class GeneratedTestClassValidator {
         } finally {
             resolvingVariables.remove(variableName);
         }
+    }
+
+    private String findTestMethodReturnType(MethodCallExpr methodCallExpr, ClassOrInterfaceDeclaration testClass) {
+        if (methodCallExpr.getScope().isPresent()
+                && !(methodCallExpr.getScope().get() instanceof ThisExpr)) {
+            return null;
+        }
+
+        List<MethodDeclaration> matchingMethods = testClass.getMethods().stream()
+                .filter(method -> method.getNameAsString().equals(methodCallExpr.getNameAsString()))
+                .filter(method -> method.getParameters().size() == methodCallExpr.getArguments().size())
+                .toList();
+
+        if (matchingMethods.size() == 1) {
+            return matchingMethods.getFirst().getType().asString();
+        }
+
+        return null;
+    }
+
+    private String findDependencyMethodReturnType(MethodCallExpr methodCallExpr, MethodCallExpr targetInvocation,
+                                                  MethodDeclaration testMethod, ClassOrInterfaceDeclaration testClass,
+                                                  CompilationUnit testCompilationUnit,
+                                                  List<AnalyzedProjectSourceFile> analyzedProjectSourceFiles,
+                                                  SourceIndex sourceIndex, Set<String> resolvingVariables) {
+        if (methodCallExpr.getScope().isEmpty()) {
+            return null;
+        }
+
+        Expression scope = methodCallExpr.getScope().get();
+
+        if (scope instanceof ThisExpr) {
+            return null;
+        }
+
+        String dependencyType = this.inferExpressionType(scope, targetInvocation, testMethod, testClass,
+                testCompilationUnit, analyzedProjectSourceFiles, sourceIndex, resolvingVariables);
+
+        if (dependencyType == null) {
+            return null;
+        }
+
+        String dependencyClassName = this.resolveProjectType(dependencyType, testCompilationUnit, sourceIndex);
+
+        if (dependencyClassName == null) {
+            return null;
+        }
+
+        CompilationUnit dependencyCompilationUnit = this.findCompilationUnit(dependencyClassName, analyzedProjectSourceFiles);
+
+        if (dependencyCompilationUnit == null) {
+            return null;
+        }
+
+        String simpleClassName = dependencyClassName.substring(dependencyClassName.lastIndexOf('.') + 1);
+
+        List<MethodDeclaration> matchingMethods = dependencyCompilationUnit.findAll(MethodDeclaration.class).stream()
+                .filter(method -> method.getNameAsString().equals(methodCallExpr.getNameAsString()))
+                .filter(method -> method.getParameters().size() == methodCallExpr.getArguments().size())
+                .filter(method -> this.isDeclaredByClass(method, simpleClassName))
+                .toList();
+
+        if (matchingMethods.size() != 1) {
+            return null;
+        }
+
+        String returnType = matchingMethods.getFirst().getType().asString();
+
+        if (returnType.equals("void")) {
+            return "void";
+        }
+
+        return this.resolveMethodReturnType(returnType, dependencyCompilationUnit, sourceIndex);
+    }
+
+    private boolean isDeclaredByClass(MethodDeclaration method, String className) {
+        Node currentNode = method;
+
+        while (currentNode.getParentNode().isPresent()) {
+            currentNode = currentNode.getParentNode().get();
+
+            if (currentNode instanceof ClassOrInterfaceDeclaration declaration) {
+                return declaration.getNameAsString().equals(className);
+            }
+        }
+
+        return false;
+    }
+
+    private CompilationUnit findCompilationUnit(String className, List<AnalyzedProjectSourceFile> analyzedProjectSourceFiles) {
+        if (analyzedProjectSourceFiles == null) {
+            return null;
+        }
+
+        for (AnalyzedProjectSourceFile analyzedSourceFile : analyzedProjectSourceFiles) {
+            InspectedSourceFile inspectedSourceFile = analyzedSourceFile.inspectedSourceFile();
+
+            if (inspectedSourceFile == null || inspectedSourceFile.sourceCode() == null
+                    || inspectedSourceFile.sourceCode().isBlank()) {
+                continue;
+            }
+
+            CompilationUnit compilationUnit;
+
+            try {
+                compilationUnit = StaticJavaParser.parse(inspectedSourceFile.sourceCode());
+            } catch (ParseProblemException exception) {
+                continue;
+            }
+
+            String packageName = compilationUnit.getPackageDeclaration()
+                    .map(NodeWithName::getNameAsString)
+                    .orElse("");
+
+            boolean containsClass = compilationUnit.getTypes().stream()
+                    .anyMatch(type -> {
+                        String qualifiedName = packageName.isBlank()
+                                ? type.getNameAsString()
+                                : packageName + "." + type.getNameAsString();
+
+                        return qualifiedName.equals(className);
+                    });
+
+            if (containsClass) {
+                return compilationUnit;
+            }
+        }
+
+        return null;
+    }
+
+    private String resolveMethodReturnType(String returnType, CompilationUnit compilationUnit, SourceIndex sourceIndex) {
+        String normalizedReturnType = returnType.trim();
+
+        int arrayDimensions = 0;
+
+        while (normalizedReturnType.endsWith("[]")) {
+            normalizedReturnType = normalizedReturnType.substring(0, normalizedReturnType.length() - 2);
+            arrayDimensions++;
+        }
+
+        String resolvedType = this.resolveProjectType(normalizedReturnType, compilationUnit, sourceIndex);
+
+        if (resolvedType == null) {
+            return returnType;
+        }
+
+        return resolvedType + "[]".repeat(arrayDimensions);
     }
 
     private VariableDeclarator findVisibleLocalVariable(String variableName, MethodCallExpr methodCall,
@@ -441,9 +611,13 @@ public class GeneratedTestClassValidator {
         return null;
     }
 
-    private boolean isCompatibleType(String actualType, String expectedType,
-                                     CompilationUnit testCompilationUnit, CompilationUnit targetCompilationUnit,
+    private boolean isCompatibleType(String actualType, String expectedType, CompilationUnit testCompilationUnit, CompilationUnit targetCompilationUnit,
                                      SourceIndex sourceIndex) {
+        if (actualType != null && actualType.trim().endsWith("[]")
+                || expectedType != null && expectedType.trim().endsWith("[]")) {
+            return this.isCompatibleArrayType(actualType, expectedType, testCompilationUnit, targetCompilationUnit, sourceIndex);
+        }
+
         String actualProjectType = this.resolveProjectType(actualType, testCompilationUnit, sourceIndex);
         String expectedProjectType = this.resolveProjectType(expectedType, targetCompilationUnit, sourceIndex);
 
@@ -462,7 +636,79 @@ public class GeneratedTestClassValidator {
             return false;
         }
 
+        if (this.hasDifferentQualifiedCustomTypes(actualType, expectedType)) {
+            return false;
+        }
+
         return this.isCompatibleType(actualType, expectedType);
+    }
+
+    private boolean hasDifferentQualifiedCustomTypes(String actualType, String expectedType) {
+        String normalizedActualType = this.normalizeQualifiedTypeName(actualType);
+        String normalizedExpectedType = this.normalizeQualifiedTypeName(expectedType);
+
+        boolean actualIsQualifiedCustomType = normalizedActualType.contains(".")
+                && !normalizedActualType.startsWith("java.");
+
+        boolean expectedIsQualifiedCustomType = normalizedExpectedType.contains(".")
+                && !normalizedExpectedType.startsWith("java.");
+
+        return actualIsQualifiedCustomType && expectedIsQualifiedCustomType
+                && !normalizedActualType.equals(normalizedExpectedType);
+    }
+
+    private boolean isCompatibleArrayType(String actualType, String expectedType,
+                                          CompilationUnit testCompilationUnit, CompilationUnit targetCompilationUnit,
+                                          SourceIndex sourceIndex) {
+        String normalizedActualType = this.normalizeTypeName(actualType);
+        String normalizedExpectedType = this.normalizeTypeName(expectedType);
+
+        boolean actualIsArray = normalizedActualType.endsWith("[]");
+        boolean expectedIsArray = normalizedExpectedType.endsWith("[]");
+
+        if (actualIsArray && !expectedIsArray) {
+            return Set.of("Object", "Cloneable", "Serializable").contains(normalizedExpectedType);
+        }
+
+        if (!actualIsArray) {
+            return false;
+        }
+
+        String actualComponentType = actualType.trim().substring(0, actualType.trim().length() - 2);
+        String expectedComponentType = expectedType.trim().substring(0, expectedType.trim().length() - 2);
+
+        Set<String> primitiveTypes = Set.of("byte", "short", "int", "long", "float", "double", "boolean", "char");
+
+        String normalizedActualComponentType = this.normalizeTypeName(actualComponentType);
+        String normalizedExpectedComponentType = this.normalizeTypeName(expectedComponentType);
+
+        if (primitiveTypes.contains(normalizedActualComponentType)
+                || primitiveTypes.contains(normalizedExpectedComponentType)) {
+            return normalizedActualComponentType.equals(normalizedExpectedComponentType);
+        }
+
+        return this.isCompatibleType(actualComponentType, expectedComponentType,
+                testCompilationUnit, targetCompilationUnit, sourceIndex);
+    }
+
+    private String normalizeQualifiedTypeName(String typeName) {
+        if (typeName == null) {
+            return "";
+        }
+
+        String normalizedType = typeName.trim();
+
+        int genericStart = normalizedType.indexOf('<');
+
+        if (genericStart >= 0) {
+            normalizedType = normalizedType.substring(0, genericStart);
+        }
+
+        while (normalizedType.endsWith("[]")) {
+            normalizedType = normalizedType.substring(0, normalizedType.length() - 2);
+        }
+
+        return normalizedType;
     }
 
     private boolean isCompatibleType(String actualType, String expectedType) {

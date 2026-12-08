@@ -837,6 +837,549 @@ class GeneratedTestClassValidatorTest {
                 this.sourceIndex));
     }
 
+    @Test
+    void shouldRejectDifferentFullyQualifiedTypesWithSameSimpleName() {
+        String targetSource = """
+                package com.example.domain;
+                
+                public class AccountService {
+                    public void getAccount(com.example.domain.Account account) {}
+                }
+                """;
+
+        String generatedSource = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                import com.example.domain.AccountService;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        accountService.getAccount(new com.example.other.Account());
+                    }
+                }
+                """;
+
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("com.example.domain.Account");
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(generatedSource),
+                this.createTestCase(targetMethod), targetMethod, List.of(this.createTargetSource(targetSource)), this.sourceIndex
+        ));
+    }
+
+    @Test
+    void shouldRejectAmbiguousWildcardImportsForCustomTypes() {
+        this.sourceIndex.addClass("com.example.domain.Account");
+        this.sourceIndex.addClass("com.example.other.Account");
+
+        String targetSource = """
+                package com.example.service;
+                
+                public class AccountService {
+                    public void getAccount(com.example.domain.Account account) {}
+                }
+                """;
+
+        String generatedSource = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                import com.example.service.AccountService;
+                import com.example.domain.*;
+                import com.example.other.*;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    @Test
+                    void shouldGetAccount() {
+                        accountService.getAccount(new Account());
+                    }
+                }
+                """;
+
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("com.example.domain.Account");
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(generatedSource),
+                this.createTestCase(targetMethod), targetMethod, List.of(this.createTargetSource(targetSource)), this.sourceIndex
+        ));
+    }
+
+    @Test
+    void shouldAcceptStringArrayWhenObjectArrayIsExpected() {
+        this.assertArgumentAccepted("new String[] {\"account\"}", this.createCustomTargetMethod("Object[]"));
+    }
+
+    @Test
+    void shouldAcceptIntegerArrayWhenNumberArrayIsExpected() {
+        this.assertArgumentAccepted("new Integer[] {1, 2}", this.createCustomTargetMethod("Number[]"));
+    }
+
+    @Test
+    void shouldRejectPrimitiveArrayWhenObjectArrayIsExpected() {
+        this.assertArgumentRejected("new int[] {1, 2}", this.createCustomTargetMethod("Object[]"));
+    }
+
+    @Test
+    void shouldRejectIncompatibleReferenceArrayTypes() {
+        this.assertArgumentRejected("new String[] {\"account\"}", this.createCustomTargetMethod("Integer[]"));
+    }
+
+    @Test
+    void shouldRejectMethodInvocationReturningIncompatibleType() {
+        String targetSource = """
+                package com.example;
+                
+                public class AccountService {
+                    public void getAccount(Integer account) {}
+                }
+                """;
+
+        String generatedSource = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    private String createAccount() {
+                        return "account";
+                    }
+                
+                    @Test
+                    void shouldGetAccount() {
+                        accountService.getAccount(createAccount());
+                    }
+                }
+                """;
+
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("Integer");
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validator.validate(this.createGeneratedTestClass(generatedSource),
+                this.createTestCase(targetMethod), targetMethod,
+                List.of(this.createTargetSource(targetSource)),
+                this.sourceIndex
+        ));
+    }
+
+    @Test
+    void shouldAcceptMethodInvocationReturningCompatibleType() {
+        String targetSource = """
+                package com.example;
+                
+                public class AccountService {
+                    public void getAccount(Number account) {}
+                }
+                """;
+
+        String generatedSource = """
+                package com.example;
+                
+                import org.junit.jupiter.api.Test;
+                
+                public class AccountServiceTest {
+                    private AccountService accountService;
+                
+                    private Integer createAccount() {
+                        return 100;
+                    }
+                
+                    @Test
+                    void shouldGetAccount() {
+                        accountService.getAccount(createAccount());
+                    }
+                }
+                """;
+
+        AnalyzedMethod targetMethod = this.createCustomTargetMethod("Number");
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(this.createGeneratedTestClass(generatedSource),
+                this.createTestCase(targetMethod), targetMethod,
+                List.of(this.createTargetSource(targetSource)),
+                this.sourceIndex
+        ));
+    }
+
+
+    @Test
+    void shouldAcceptDependencyMethodReturningCompatibleType() {
+        this.sourceIndex.addClass("com.example.factory.AccountFactory");
+
+        String targetSource = """
+            package com.example;
+
+            public class AccountService {
+                public void getAccount(Number account) {}
+            }
+            """;
+
+        String factorySource = """
+            package com.example.factory;
+
+            public class AccountFactory {
+                public Integer createAccount() {
+                    return 100;
+                }
+            }
+            """;
+
+        String generatedSource = this.createDependencyTestSource(
+                "import com.example.factory.AccountFactory;",
+                "private AccountFactory accountFactory;",
+                "accountFactory.createAccount()"
+        );
+
+        Assertions.assertDoesNotThrow(() -> this.validateDependencyArgument(
+                generatedSource, targetSource, factorySource, "Number"));
+    }
+
+    @Test
+    void shouldRejectDependencyMethodReturningIncompatibleType() {
+        this.sourceIndex.addClass("com.example.factory.AccountFactory");
+
+        String targetSource = """
+            package com.example;
+
+            public class AccountService {
+                public void getAccount(Integer account) {}
+            }
+            """;
+
+        String factorySource = """
+            package com.example.factory;
+
+            public class AccountFactory {
+                public String createAccount() {
+                    return "ACC-001";
+                }
+            }
+            """;
+
+        String generatedSource = this.createDependencyTestSource(
+                "import com.example.factory.AccountFactory;",
+                "private AccountFactory accountFactory;",
+                "accountFactory.createAccount()"
+        );
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validateDependencyArgument(
+                generatedSource, targetSource, factorySource, "Integer"));
+    }
+
+    @Test
+    void shouldResolveDependencyMethodThroughThisFieldAccess() {
+        this.sourceIndex.addClass("com.example.factory.AccountFactory");
+
+        String targetSource = """
+            package com.example;
+
+            public class AccountService {
+                public void getAccount(Number account) {}
+            }
+            """;
+
+        String factorySource = """
+            package com.example.factory;
+
+            public class AccountFactory {
+                public Integer createAccount() {
+                    return 100;
+                }
+            }
+            """;
+
+        String generatedSource = this.createDependencyTestSource(
+                "import com.example.factory.AccountFactory;",
+                "private AccountFactory accountFactory;",
+                "this.accountFactory.createAccount()"
+        );
+
+        Assertions.assertDoesNotThrow(() -> this.validateDependencyArgument(
+                generatedSource, targetSource, factorySource, "Number"));
+    }
+
+    @Test
+    void shouldResolveDependencyMethodDeclaredInInterface() {
+        this.sourceIndex.addClass("com.example.factory.AccountFactory");
+
+        String targetSource = """
+            package com.example;
+
+            public class AccountService {
+                public void getAccount(Number account) {}
+            }
+            """;
+
+        String factorySource = """
+            package com.example.factory;
+
+            public interface AccountFactory {
+                Integer createAccount();
+            }
+            """;
+
+        String generatedSource = this.createDependencyTestSource(
+                "import com.example.factory.AccountFactory;",
+                "private AccountFactory accountFactory;",
+                "accountFactory.createAccount()"
+        );
+
+        Assertions.assertDoesNotThrow(() -> this.validateDependencyArgument(
+                generatedSource, targetSource, factorySource, "Number"));
+    }
+
+    @Test
+    void shouldResolveOverloadedDependencyMethodByArgumentCount() {
+        this.sourceIndex.addClass("com.example.factory.AccountFactory");
+
+        String targetSource = """
+            package com.example;
+
+            public class AccountService {
+                public void getAccount(Integer account) {}
+            }
+            """;
+
+        String factorySource = """
+            package com.example.factory;
+
+            public class AccountFactory {
+                public String createAccount() {
+                    return "ACC-001";
+                }
+
+                public Integer createAccount(String accountType) {
+                    return 100;
+                }
+            }
+            """;
+
+        String generatedSource = this.createDependencyTestSource(
+                "import com.example.factory.AccountFactory;",
+                "private AccountFactory accountFactory;",
+                "accountFactory.createAccount()"
+        );
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validateDependencyArgument(
+                generatedSource, targetSource, factorySource, "Integer"));
+    }
+
+    @Test
+    void shouldAcceptUnknownDependencyTypeWithoutRejectingArgument() {
+        String targetSource = """
+            package com.example;
+
+            public class AccountService {
+                public void getAccount(Integer account) {}
+            }
+            """;
+
+        String generatedSource = this.createDependencyTestSource(
+                "import com.example.factory.AccountFactory;",
+                "private AccountFactory accountFactory;",
+                "accountFactory.createAccount()"
+        );
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(
+                this.createGeneratedTestClass(generatedSource),
+                this.createTestCase("getAccount(Integer)"),
+                this.createCustomTargetMethod("Integer"),
+                List.of(this.createTargetSource(targetSource)),
+                this.sourceIndex
+        ));
+    }
+
+    @Test
+    void shouldAcceptUnresolvedMethodOnKnownDependencyType() {
+        this.sourceIndex.addClass("com.example.factory.AccountFactory");
+
+        String targetSource = """
+            package com.example;
+
+            public class AccountService {
+                public void getAccount(Integer account) {}
+            }
+            """;
+
+        String factorySource = """
+            package com.example.factory;
+
+            public class AccountFactory {
+                public Integer createAccount() {
+                    return 100;
+                }
+            }
+            """;
+
+        String generatedSource = this.createDependencyTestSource(
+                "import com.example.factory.AccountFactory;",
+                "private AccountFactory accountFactory;",
+                "accountFactory.unknownMethod()"
+        );
+
+        Assertions.assertDoesNotThrow(() -> this.validateDependencyArgument(
+                generatedSource, targetSource, factorySource, "Integer"));
+    }
+
+    @Test
+    void shouldRejectDependencyMethodReturningVoid() {
+        this.sourceIndex.addClass("com.example.factory.AccountFactory");
+
+        String targetSource = """
+            package com.example;
+
+            public class AccountService {
+                public void getAccount(Integer account) {}
+            }
+            """;
+
+        String factorySource = """
+            package com.example.factory;
+
+            public class AccountFactory {
+                public void createAccount() {}
+            }
+            """;
+
+        String generatedSource = this.createDependencyTestSource(
+                "import com.example.factory.AccountFactory;",
+                "private AccountFactory accountFactory;",
+                "accountFactory.createAccount()"
+        );
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.validateDependencyArgument(
+                generatedSource, targetSource, factorySource, "Integer"));
+    }
+
+    @Test
+    void shouldAcceptDependencyMethodReturningPrimitiveForWrapperParameter() {
+        this.sourceIndex.addClass("com.example.factory.AccountFactory");
+
+        String targetSource = """
+            package com.example;
+
+            public class AccountService {
+                public void getAccount(Integer account) {}
+            }
+            """;
+
+        String factorySource = """
+            package com.example.factory;
+
+            public class AccountFactory {
+                public int createAccount() {
+                    return 100;
+                }
+            }
+            """;
+
+        String generatedSource = this.createDependencyTestSource(
+                "import com.example.factory.AccountFactory;",
+                "private AccountFactory accountFactory;",
+                "accountFactory.createAccount()"
+        );
+
+        Assertions.assertDoesNotThrow(() -> this.validateDependencyArgument(
+                generatedSource, targetSource, factorySource, "Integer"));
+    }
+
+    @Test
+    void shouldAcceptDependencyMethodReturningCustomSubtype() {
+        this.sourceIndex.addClass("com.example.domain.Account");
+        this.sourceIndex.addClass("com.example.domain.SavingsAccount");
+        this.sourceIndex.addClass("com.example.factory.AccountFactory");
+        this.sourceIndex.addSuperClass(
+                "com.example.domain.SavingsAccount",
+                "com.example.domain.Account"
+        );
+
+        String targetSource = """
+            package com.example.service;
+
+            import com.example.domain.Account;
+
+            public class AccountService {
+                public void getAccount(Account account) {}
+            }
+            """;
+
+        String factorySource = """
+            package com.example.factory;
+
+            public class AccountFactory {
+                public com.example.domain.SavingsAccount createAccount() {
+                    return new com.example.domain.SavingsAccount();
+                }
+            }
+            """;
+
+        String generatedSource = """
+            package com.example;
+
+            import org.junit.jupiter.api.Test;
+            import com.example.service.AccountService;
+            import com.example.factory.AccountFactory;
+
+            public class AccountServiceTest {
+                private AccountService accountService;
+                private AccountFactory accountFactory;
+
+                @Test
+                void shouldGetAccount() {
+                    accountService.getAccount(accountFactory.createAccount());
+                }
+            }
+            """;
+
+        Assertions.assertDoesNotThrow(() -> this.validator.validate(
+                this.createGeneratedTestClass(generatedSource),
+                this.createTestCase("getAccount(com.example.domain.Account)"),
+                this.createCustomTargetMethod("com.example.domain.Account"),
+                List.of(
+                        this.createTargetSource(targetSource),
+                        this.createTargetSource(factorySource)
+                ),
+                this.sourceIndex
+        ));
+    }
+
+    private String createDependencyTestSource(String imports, String fields, String argument) {
+        return """
+            package com.example;
+
+            import org.junit.jupiter.api.Test;
+            import com.example.AccountService;
+            %s
+
+            public class AccountServiceTest {
+                private AccountService accountService;
+                %s
+
+                @Test
+                void shouldGetAccount() {
+                    accountService.getAccount(%s);
+                }
+            }
+            """.formatted(imports, fields, argument);
+    }
+
+    private void validateDependencyArgument(String generatedSource, String targetSource,
+                                            String dependencySource, String parameterType) {
+        this.validator.validate(
+                this.createGeneratedTestClass(generatedSource),
+                this.createTestCase("getAccount(" + parameterType + ")"),
+                this.createCustomTargetMethod(parameterType),
+                List.of(
+                        this.createTargetSource(targetSource),
+                        this.createTargetSource(dependencySource)
+                ),
+                this.sourceIndex
+        );
+    }
+
     private GeneratedTestClass createCustomTypeTest(String imports, String argument) {
         String sourceCode = """
                 package com.example;
