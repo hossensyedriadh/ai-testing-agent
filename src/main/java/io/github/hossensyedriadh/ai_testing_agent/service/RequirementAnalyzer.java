@@ -5,6 +5,8 @@ import io.github.hossensyedriadh.ai_testing_agent.dto.AcceptanceCriterion;
 import io.github.hossensyedriadh.ai_testing_agent.dto.CriterionTraceability;
 import io.github.hossensyedriadh.ai_testing_agent.dto.RequirementAnalysis;
 import io.github.hossensyedriadh.ai_testing_agent.dto.RequirementRequest;
+import io.github.hossensyedriadh.ai_testing_agent.model.AnalyzedProjectSourceFile;
+import io.github.hossensyedriadh.ai_testing_agent.model.ProjectAnalysisResult;
 import jakarta.validation.Valid;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -91,12 +93,16 @@ public class RequirementAnalyzer {
 
 
     public RequirementAnalysis analyze(@Valid RequirementRequest request) {
+        return this.analyze(request, this.projectInspectionService.analyzeProjectResult());
+    }
+
+    public RequirementAnalysis analyze(@Valid RequirementRequest request, ProjectAnalysisResult projectAnalysisResult) {
         String userPrompt = """
-                Acceptance criteria:
-                %s
-                
-                Additional context:
-                %s""".formatted(request.acceptanceCriteria(),
+            Acceptance criteria:
+            %s
+
+            Additional context:
+            %s""".formatted(request.acceptanceCriteria(),
                 request.additionalContext() == null ? "None provided" : request.additionalContext());
 
         RequirementAnalysis analysis = this.chatClient.prompt().system(SYSTEM_PROMPT)
@@ -111,7 +117,10 @@ public class RequirementAnalyzer {
 
         this.requirementAnalysisValidator.validate(analysis, validCriterionIds);
 
-        Map<String, List<AnalyzedSourceFile>> projectStructure = this.projectInspectionService.analyzeProjectStructure();
+        Map<String, List<AnalyzedSourceFile>> projectStructure = projectAnalysisResult.analyzedModules().entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().stream()
+                        .map(AnalyzedProjectSourceFile::analyzedSourceFile)
+                        .toList()));
 
         List<CriterionTraceability> traceability = this.requirementTraceabilityService.analyze(request.acceptanceCriteria(), projectStructure);
 

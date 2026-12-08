@@ -1,8 +1,8 @@
-package io.github.hossensyedriadh.ai_testing_agent.service;
+package io.github.hossensyedriadh.ai_testing_agent.analyzer;
 
-import io.github.hossensyedriadh.ai_testing_agent.analyzer.*;
 import io.github.hossensyedriadh.ai_testing_agent.model.AnalyzedProjectSourceFile;
 import io.github.hossensyedriadh.ai_testing_agent.model.ProjectAnalysisResult;
+import io.github.hossensyedriadh.ai_testing_agent.service.ProjectSourceAnalyzer;
 import io.github.hossensyedriadh.ai_testing_agent.tool.ProjectInspectionTools;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;

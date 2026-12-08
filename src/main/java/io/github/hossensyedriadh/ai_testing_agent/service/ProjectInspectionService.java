@@ -122,6 +122,10 @@ public class ProjectInspectionService {
         ));
     }
 
+    public ProjectAnalysisResult analyzeProjectResult() {
+        return this.analyzeProject();
+    }
+
     private Map<String, List<String>> discoverProjectModules() {
         List<String> sourceFiles = this.projectSourceAnalyzer.discoverSourceFiles();
 
