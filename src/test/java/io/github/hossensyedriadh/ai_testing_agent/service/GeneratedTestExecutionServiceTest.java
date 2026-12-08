@@ -2,6 +2,8 @@ package io.github.hossensyedriadh.ai_testing_agent.service;
 
 import io.github.hossensyedriadh.ai_testing_agent.configuration.ProjectWorkspaceProperties;
 import io.github.hossensyedriadh.ai_testing_agent.model.GeneratedTestClass;
+import io.github.hossensyedriadh.ai_testing_agent.model.GeneratedTestExecutionResult;
+import io.github.hossensyedriadh.ai_testing_agent.model.TestMethodExecutionResult;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,7 +24,7 @@ class GeneratedTestExecutionServiceTest {
 
     @BeforeEach
     void setUp() {
-        this.executionService = new GeneratedTestExecutionService(new ProjectWorkspaceProperties(this.workspaceRoot));
+        this.executionService = new GeneratedTestExecutionService(new ProjectWorkspaceProperties(this.workspaceRoot), new GradleTestReportParser());
     }
 
     @Test
@@ -273,6 +275,160 @@ class GeneratedTestExecutionServiceTest {
         Assertions.assertTrue(interruptionPropagated.get(), "InterruptedException should propagate to the caller");
     }
 
+    @Test
+    void executeReturnsParsedPassedTestResults() throws IOException, InterruptedException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
+
+        GeneratedTestExecutionService service = this.createExecutionService(false, false, false, """
+                <testsuite tests="1" failures="0" errors="0" skipped="0">
+                    <testcase classname="io.github.hossensyedriadh.cbs.account.AccountServiceImplTest" name="shouldActivateAccount"/>
+                </testsuite>
+                """);
+
+        GeneratedTestExecutionResult result = service.execute(
+                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
+                testFile.toString()
+        );
+
+        Assertions.assertTrue(result.compilationSuccessful());
+        Assertions.assertTrue(result.executionSuccessful());
+        Assertions.assertEquals(1, result.testResults().size());
+        Assertions.assertEquals("shouldActivateAccount", result.testResults().getFirst().methodName());
+        Assertions.assertEquals("PASSED", result.testResults().getFirst().status());
+    }
+
+    @Test
+    void executeReturnsParsedFailedTestResults() throws IOException, InterruptedException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
+
+        GeneratedTestExecutionService service = this.createExecutionService(false, true, false, """
+                <testsuite tests="1" failures="1" errors="0" skipped="0">
+                    <testcase classname="io.github.hossensyedriadh.cbs.account.AccountServiceImplTest" name="shouldActivateAccount">
+                        <failure message="Expected ACTIVE but was INACTIVE" type="org.opentest4j.AssertionFailedError">
+                            Assertion failed
+                        </failure>
+                    </testcase>
+                </testsuite>
+                """);
+
+        GeneratedTestExecutionResult result = service.execute(
+                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
+                testFile.toString()
+        );
+
+        Assertions.assertTrue(result.compilationSuccessful());
+        Assertions.assertFalse(result.executionSuccessful());
+        Assertions.assertEquals(1, result.testResults().size());
+
+        TestMethodExecutionResult testResult = result.testResults().getFirst();
+
+        Assertions.assertEquals("FAILED", testResult.status());
+        Assertions.assertEquals("Expected ACTIVE but was INACTIVE", testResult.failureMessage());
+        Assertions.assertEquals("org.opentest4j.AssertionFailedError", testResult.exceptionType());
+        Assertions.assertTrue(testResult.stackTrace().contains("Assertion failed"));
+    }
+
+    @Test
+    void executeReturnsEmptyTestResultsWhenExecutionTimesOut() throws IOException, InterruptedException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
+
+        GeneratedTestExecutionService service = this.createExecutionService(false, true, true, """
+                <testsuite tests="1" failures="0" errors="0" skipped="0">
+                    <testcase classname="ExampleTest" name="shouldActivateAccount"/>
+                </testsuite>
+                """);
+
+        GeneratedTestExecutionResult result = service.execute(
+                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
+                testFile.toString()
+        );
+
+        Assertions.assertTrue(result.compilationSuccessful());
+        Assertions.assertTrue(result.timedOut());
+        Assertions.assertFalse(result.executionSuccessful());
+        Assertions.assertTrue(result.testResults().isEmpty());
+    }
+
+    @Test
+    void executeReturnsEmptyTestResultsWhenCompilationFails() throws IOException, InterruptedException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
+
+        GeneratedTestExecutionService service = this.createExecutionService(true, false, false, null);
+
+        GeneratedTestExecutionResult result = service.execute(
+                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
+                testFile.toString()
+        );
+
+        Assertions.assertFalse(result.compilationSuccessful());
+        Assertions.assertFalse(result.executionSuccessful());
+        Assertions.assertTrue(result.testResults().isEmpty());
+    }
+
+    @Test
+    void executeClearsPreviousTestReportsBeforeExecution() throws IOException, InterruptedException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
+
+        Path reportsDirectory = projectRoot.resolve("build/test-results/test");
+        Files.createDirectories(reportsDirectory);
+
+        Files.writeString(reportsDirectory.resolve("TEST-OldTest.xml"), """
+                <testsuite tests="1">
+                    <testcase classname="OldTest" name="shouldNotAppear"/>
+                </testsuite>
+                """);
+
+        GeneratedTestExecutionService service = this.createExecutionService(false, false, false, """
+                <testsuite tests="1" failures="0" errors="0" skipped="0">
+                    <testcase classname="io.github.hossensyedriadh.cbs.account.AccountServiceImplTest" name="shouldActivateAccount"/>
+                </testsuite>
+                """);
+
+        GeneratedTestExecutionResult result = service.execute(
+                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
+                testFile.toString()
+        );
+
+        Assertions.assertEquals(1, result.testResults().size());
+        Assertions.assertEquals("shouldActivateAccount", result.testResults().getFirst().methodName());
+        Assertions.assertFalse(Files.exists(reportsDirectory.resolve("TEST-OldTest.xml")));
+    }
+
+    private GeneratedTestExecutionService createExecutionService(boolean compilationFailure, boolean executionFailure, boolean executionTimeout, String report) {
+        return new GeneratedTestExecutionService(new ProjectWorkspaceProperties(this.workspaceRoot), new GradleTestReportParser()) {
+            private int invocationCount;
+
+            @Override
+            GradleProcessResult executeGradleCommand(Path projectRoot, List<String> command) throws IOException {
+                this.invocationCount++;
+
+                if (this.invocationCount == 1) {
+                    return new GradleProcessResult(compilationFailure ? 1 : 0, Duration.ofSeconds(1),
+                            List.of("Compilation output"), false);
+                }
+
+                if (this.invocationCount == 2) {
+                    Path reportsDirectory = projectRoot.resolve("build/test-results/test");
+                    Files.createDirectories(reportsDirectory);
+
+                    if (report != null) {
+                        Files.writeString(reportsDirectory.resolve("TEST-AccountServiceImplTest.xml"), report);
+                    }
+
+                    return new GradleProcessResult(executionTimeout ? -1 : executionFailure ? 1 : 0, Duration.ofSeconds(2),
+                            List.of("Test execution output"), executionTimeout);
+                }
+
+                throw new IllegalStateException("Unexpected Gradle command invocation");
+            }
+        };
+    }
+
     private Path createJavaProgram(String className, String sourceCode) throws IOException {
         Path javaFile = this.workspaceRoot.resolve(className + ".java");
         Files.writeString(javaFile, sourceCode);
@@ -291,6 +447,9 @@ class GeneratedTestExecutionServiceTest {
         Files.createFile(projectRoot.resolve("gradlew"));
         Files.createFile(projectRoot.resolve("settings.gradle.kts"));
         Files.createFile(projectRoot.resolve("build.gradle.kts"));
+
+        Path wrapperDirectory = Files.createDirectories(projectRoot.resolve("gradle/wrapper"));
+        Files.createFile(wrapperDirectory.resolve("gradle-wrapper.jar"));
 
         return projectRoot;
     }

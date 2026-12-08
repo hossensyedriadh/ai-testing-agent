@@ -3,12 +3,14 @@ package io.github.hossensyedriadh.ai_testing_agent.service;
 import io.github.hossensyedriadh.ai_testing_agent.configuration.ProjectWorkspaceProperties;
 import io.github.hossensyedriadh.ai_testing_agent.model.GeneratedTestClass;
 import io.github.hossensyedriadh.ai_testing_agent.model.GeneratedTestExecutionResult;
+import io.github.hossensyedriadh.ai_testing_agent.model.TestMethodExecutionResult;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -22,15 +24,21 @@ public class GeneratedTestExecutionService {
 
     private final ProjectWorkspaceProperties workspaceProperties;
     private final Duration executionTimeout;
+    private final GradleTestReportParser testReportParser;
 
     @Autowired
-    public GeneratedTestExecutionService(ProjectWorkspaceProperties workspaceProperties) {
-        this(workspaceProperties, Duration.ofMinutes(10));
+    public GeneratedTestExecutionService(ProjectWorkspaceProperties workspaceProperties, GradleTestReportParser testReportParser) {
+        this(workspaceProperties, Duration.ofMinutes(10), testReportParser);
     }
 
     GeneratedTestExecutionService(ProjectWorkspaceProperties workspaceProperties, Duration executionTimeout) {
+        this(workspaceProperties, executionTimeout, new GradleTestReportParser());
+    }
+
+    GeneratedTestExecutionService(ProjectWorkspaceProperties workspaceProperties, Duration executionTimeout, GradleTestReportParser testReportParser) {
         this.workspaceProperties = workspaceProperties;
         this.executionTimeout = executionTimeout;
+        this.testReportParser = testReportParser;
     }
 
     Path resolveProjectRoot(String generatedTestFilePath) throws IOException {
@@ -157,18 +165,23 @@ public class GeneratedTestExecutionService {
         if (compilationResult.exitCode() != 0) {
             return new GeneratedTestExecutionResult(projectRoot.toString(), false, false, compilationResult.timedOut(),
                     compilationResult.exitCode(), compilationResult.duration(), compilationResult.output(),
-                    this.extractErrors(compilationResult.output()));
+                    this.extractErrors(compilationResult.output()), List.of());
         }
+
+        Path reportsDirectory = projectRoot.resolve("build/test-results/test");
+        this.clearTestReports(reportsDirectory);
 
         GradleProcessResult executionResult = this.executeGradleCommand(projectRoot, this.buildGradleCommand(projectRoot, "test", testClassName));
 
         List<String> output = new ArrayList<>(compilationResult.output());
         output.addAll(executionResult.output());
 
+        List<TestMethodExecutionResult> testResults = executionResult.timedOut() ? List.of() : this.testReportParser.parse(reportsDirectory);
+
         return new GeneratedTestExecutionResult(projectRoot.toString(), true, executionResult.exitCode() == 0,
                 executionResult.timedOut(), executionResult.exitCode(),
                 compilationResult.duration().plus(executionResult.duration()), output,
-                executionResult.exitCode() == 0 ? List.of() : this.extractErrors(executionResult.output()));
+                executionResult.exitCode() == 0 ? List.of() : this.extractErrors(executionResult.output()), testResults);
     }
 
     GradleProcessResult executeGradleCommand(Path projectRoot, List<String> command) throws IOException, InterruptedException {
@@ -262,6 +275,22 @@ public class GeneratedTestExecutionService {
     private void terminateProcessTree(Process process) {
         process.descendants().forEach(ProcessHandle::destroyForcibly);
         process.destroyForcibly();
+    }
+
+    private void clearTestReports(Path reportsDirectory) throws IOException {
+        if (!Files.isDirectory(reportsDirectory, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+
+        try (var files = Files.list(reportsDirectory)) {
+            for (Path reportFile : files
+                    .filter(path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                    .filter(path -> path.getFileName().toString().startsWith("TEST-")
+                            && path.getFileName().toString().endsWith(".xml"))
+                    .toList()) {
+                Files.delete(reportFile);
+            }
+        }
     }
 
     List<String> extractErrors(List<String> output) {

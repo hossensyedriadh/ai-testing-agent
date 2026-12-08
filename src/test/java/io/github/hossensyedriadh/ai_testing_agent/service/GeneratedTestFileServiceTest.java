@@ -1,4 +1,3 @@
-
 package io.github.hossensyedriadh.ai_testing_agent.service;
 
 import io.github.hossensyedriadh.ai_testing_agent.analyzer.AnalyzedSourceFile;
@@ -192,6 +191,42 @@ class GeneratedTestFileServiceTest {
     @Test
     void writeShouldRejectNullAnalyzedProjectSourceFiles() {
         Assertions.assertThrows(IllegalArgumentException.class, () -> this.generatedTestFileService.write(this.testCase, this.generatedTestClass, null));
+    }
+
+    @Test
+    void deleteGeneratedTestFileShouldDeleteFileInsideWorkspace() throws IOException {
+        Path generatedTestFile = this.workspace.resolve("cbs/src/test/java/AccountServiceImplTest.java");
+        Files.createDirectories(generatedTestFile.getParent());
+        Files.writeString(generatedTestFile, "class AccountServiceImplTest {}");
+
+        this.generatedTestFileService.deleteGeneratedTestFile(generatedTestFile);
+
+        Assertions.assertFalse(Files.exists(generatedTestFile));
+    }
+
+    @Test
+    void deleteGeneratedTestFileShouldRejectPathOutsideWorkspace() {
+        Path generatedTestFile = this.workspace.getParent().resolve("AccountServiceImplTest.java");
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.generatedTestFileService.deleteGeneratedTestFile(generatedTestFile));
+    }
+
+    @Test
+    void deleteGeneratedTestFileShouldRejectSymbolicLink() throws IOException {
+        Path targetFile = this.workspace.resolve("AccountServiceImplTest.java");
+        Path symbolicLink = this.workspace.resolve("LinkedTest.java");
+
+        Files.writeString(targetFile, "class AccountServiceImplTest {}");
+
+        try {
+            Files.createSymbolicLink(symbolicLink, targetFile);
+        } catch (UnsupportedOperationException | IOException | SecurityException exception) {
+            return;
+        }
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> this.generatedTestFileService.deleteGeneratedTestFile(symbolicLink));
+
+        Assertions.assertTrue(Files.exists(targetFile));
     }
 
     private AnalyzedProjectSourceFile createSourceFile(String filePath, String packageName, String typeName) {

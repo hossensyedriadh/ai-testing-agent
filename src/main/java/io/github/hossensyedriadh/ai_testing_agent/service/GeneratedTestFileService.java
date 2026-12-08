@@ -94,6 +94,31 @@ public class GeneratedTestFileService {
         return destination;
     }
 
+    public void deleteGeneratedTestFile(Path generatedTestFilePath) throws IOException {
+        if (generatedTestFilePath == null) {
+            throw new IllegalArgumentException("Generated test file path is required");
+        }
+
+        Path workspaceRoot = this.workspaceProperties.root().toRealPath();
+        Path testFile = generatedTestFilePath.toAbsolutePath().normalize();
+
+        if (!testFile.startsWith(workspaceRoot)) {
+            throw new IllegalArgumentException("Generated test file path escapes the project workspace");
+        }
+
+        if (Files.isSymbolicLink(testFile)) {
+            throw new IllegalArgumentException("Generated test file must not be a symbolic link");
+        }
+
+        Path realPath = testFile.toRealPath();
+
+        if (!realPath.startsWith(workspaceRoot) || !Files.isRegularFile(realPath)) {
+            throw new IllegalArgumentException("Invalid generated test file path");
+        }
+
+        Files.delete(realPath);
+    }
+
     private List<String> validateProductionPath(String filePath) {
         if (filePath == null || filePath.isBlank()) {
             throw new IllegalArgumentException("Target source file path is required");

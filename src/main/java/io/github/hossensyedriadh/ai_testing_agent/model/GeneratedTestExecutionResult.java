@@ -6,5 +6,5 @@ import java.util.List;
 public record GeneratedTestExecutionResult(String projectPath, boolean compilationSuccessful,
                                            boolean executionSuccessful, boolean timedOut,
                                            int exitCode, Duration duration, List<String> output,
-                                           List<String> errors) {
+                                           List<String> errors, List<TestMethodExecutionResult> testResults) {
 }
