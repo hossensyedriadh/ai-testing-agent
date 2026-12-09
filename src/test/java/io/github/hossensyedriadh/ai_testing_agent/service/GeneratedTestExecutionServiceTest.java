@@ -7,24 +7,64 @@ import io.github.hossensyedriadh.ai_testing_agent.model.TestMethodExecutionResul
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mock;
+import org.mockito.Mockito;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 
+@ExtendWith(MockitoExtension.class)
 class GeneratedTestExecutionServiceTest {
     @TempDir
     Path workspaceRoot;
 
+    @Mock
+    private DockerProjectWorkspaceService dockerProjectWorkspaceService;
+
+    @Mock
+    private DockerGradleUserHomeService dockerGradleUserHomeService;
+
+    @Mock
+    private DockerGradleCommandFactory dockerGradleCommandFactory;
+
+    @Mock
+    private DockerCommandExecutor dockerCommandExecutor;
+
+    @Mock
+    private GradleCredentialsService gradleCredentialsService;
+
     private GeneratedTestExecutionService executionService;
 
+    private Path temporaryWorkspace;
+    private Path credentialsFile;
+
+    private final String gradleVolumeName = "ai-testing-agent-gradle-test";
+    private final List<String> preparationCommand = List.of("docker", "prepare");
+    private final List<String> executionCommand = List.of("docker", "test");
+
     @BeforeEach
-    void setUp() {
-        this.executionService = new GeneratedTestExecutionService(new ProjectWorkspaceProperties(this.workspaceRoot), new GradleTestReportParser());
+    void setUp() throws IOException, InterruptedException {
+        this.temporaryWorkspace = Files.createTempDirectory(this.workspaceRoot, "docker-copy-");
+        this.credentialsFile = this.workspaceRoot.resolve("credentials.properties");
+        Files.createFile(this.credentialsFile);
+
+        this.executionService = new GeneratedTestExecutionService(
+                new ProjectWorkspaceProperties(this.workspaceRoot),
+                Duration.ofSeconds(30),
+                new GradleTestReportParser(),
+                this.dockerProjectWorkspaceService,
+                this.dockerGradleUserHomeService,
+                this.dockerGradleCommandFactory,
+                this.dockerCommandExecutor,
+                this.gradleCredentialsService
+        );
     }
 
     @Test
@@ -41,20 +81,21 @@ class GeneratedTestExecutionServiceTest {
     void resolveProjectRootRejectsFileOutsideWorkspace() throws IOException {
         Path outsideFile = Files.createTempFile("GeneratedTest", ".java");
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.executionService.resolveProjectRoot(outsideFile.toString()));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> this.executionService.resolveProjectRoot(outsideFile.toString()));
     }
 
     @Test
     void resolveProjectRootRejectsDirectoryWithoutGradleWrapper() throws IOException {
         Path projectRoot = Files.createDirectories(this.workspaceRoot.resolve("cbs"));
-        Files.createDirectories(projectRoot.resolve("src/test/java"));
 
         Files.createFile(projectRoot.resolve("settings.gradle.kts"));
         Files.createFile(projectRoot.resolve("build.gradle.kts"));
 
         Path testFile = this.createTestFile(projectRoot);
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.executionService.resolveProjectRoot(testFile.toString()));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> this.executionService.resolveProjectRoot(testFile.toString()));
     }
 
     @Test
@@ -66,7 +107,8 @@ class GeneratedTestExecutionServiceTest {
 
         Path testFile = this.createTestFile(projectRoot);
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.executionService.resolveProjectRoot(testFile.toString()));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> this.executionService.resolveProjectRoot(testFile.toString()));
     }
 
     @Test
@@ -78,7 +120,8 @@ class GeneratedTestExecutionServiceTest {
 
         Path testFile = this.createTestFile(projectRoot);
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.executionService.resolveProjectRoot(testFile.toString()));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> this.executionService.resolveProjectRoot(testFile.toString()));
     }
 
     @Test
@@ -87,28 +130,33 @@ class GeneratedTestExecutionServiceTest {
         Files.createFile(this.workspaceRoot.resolve("settings.gradle.kts"));
         Files.createFile(this.workspaceRoot.resolve("build.gradle.kts"));
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.executionService.resolveProjectRoot(this.workspaceRoot.toString()));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> this.executionService.resolveProjectRoot(this.workspaceRoot.toString()));
     }
 
     @Test
     void resolveTestClassNameReturnsFullyQualifiedClassName() {
-        GeneratedTestClass generatedTestClass = this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest");
+        GeneratedTestClass generatedTestClass = this.generatedTestClass(
+                "io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest");
 
-        Assertions.assertEquals("io.github.hossensyedriadh.cbs.account.AccountServiceImplTest", this.executionService.resolveTestClassName(generatedTestClass));
+        Assertions.assertEquals("io.github.hossensyedriadh.cbs.account.AccountServiceImplTest",
+                this.executionService.resolveTestClassName(generatedTestClass));
     }
 
     @Test
     void resolveTestClassNameRejectsInvalidPackageName() {
         GeneratedTestClass generatedTestClass = this.generatedTestClass("io.github..cbs", "AccountServiceImplTest");
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.executionService.resolveTestClassName(generatedTestClass));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> this.executionService.resolveTestClassName(generatedTestClass));
     }
 
     @Test
     void resolveTestClassNameRejectsInvalidClassName() {
         GeneratedTestClass generatedTestClass = this.generatedTestClass("io.github.cbs", "AccountServiceImplTest.java");
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.executionService.resolveTestClassName(generatedTestClass));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> this.executionService.resolveTestClassName(generatedTestClass));
     }
 
     @Test
@@ -116,9 +164,11 @@ class GeneratedTestExecutionServiceTest {
         Path projectRoot = this.createGradleProject("cbs");
         Path testFile = this.createTestFile(projectRoot);
 
-        GeneratedTestClass generatedTestClass = this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest");
+        GeneratedTestClass generatedTestClass = this.generatedTestClass(
+                "io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest");
 
-        Assertions.assertDoesNotThrow(() -> this.executionService.validateGeneratedTestFile(projectRoot, testFile.toString(), generatedTestClass));
+        Assertions.assertDoesNotThrow(() -> this.executionService.validateGeneratedTestFile(
+                projectRoot, testFile.toString(), generatedTestClass));
     }
 
     @Test
@@ -126,9 +176,12 @@ class GeneratedTestExecutionServiceTest {
         Path projectRoot = this.createGradleProject("cbs");
         Path testFile = this.createTestFile(projectRoot);
 
-        GeneratedTestClass generatedTestClass = this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AnotherTest");
+        GeneratedTestClass generatedTestClass = this.generatedTestClass(
+                "io.github.hossensyedriadh.cbs.account", "AnotherTest");
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.executionService.validateGeneratedTestFile(projectRoot, testFile.toString(), generatedTestClass));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> this.executionService.validateGeneratedTestFile(
+                        projectRoot, testFile.toString(), generatedTestClass));
     }
 
     @Test
@@ -136,9 +189,12 @@ class GeneratedTestExecutionServiceTest {
         Path projectRoot = this.createGradleProject("cbs");
         Path outsideFile = Files.createTempFile("GeneratedTest", ".java");
 
-        GeneratedTestClass generatedTestClass = this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest");
+        GeneratedTestClass generatedTestClass = this.generatedTestClass(
+                "io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest");
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> this.executionService.validateGeneratedTestFile(projectRoot, outsideFile.toString(), generatedTestClass));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> this.executionService.validateGeneratedTestFile(
+                        projectRoot, outsideFile.toString(), generatedTestClass));
     }
 
     @Test
@@ -178,124 +234,36 @@ class GeneratedTestExecutionServiceTest {
     }
 
     @Test
-    void executeGradleCommandCapturesStandardOutputAndError() throws IOException, InterruptedException {
-        Path javaFile = this.createJavaProgram("SuccessfulProcess", """
-                public class SuccessfulProcess {
-                    public static void main(String[] args) {
-                        System.out.println("standard output");
-                        System.err.println("standard error");
-                    }
-                }
-                """);
-
-        GeneratedTestExecutionService.GradleProcessResult result = this.executionService.executeGradleCommand(this.workspaceRoot, List.of(this.javaExecutable(), javaFile.toString()));
-
-        Assertions.assertEquals(0, result.exitCode());
-        Assertions.assertFalse(result.timedOut());
-        Assertions.assertTrue(result.output().stream().anyMatch(line -> line.contains("standard output")));
-        Assertions.assertTrue(result.output().stream().anyMatch(line -> line.contains("standard error")));
-        Assertions.assertFalse(result.duration().isNegative());
-    }
-
-    @Test
-    void executeGradleCommandReturnsNonZeroExitCode() throws IOException, InterruptedException {
-        Path javaFile = this.createJavaProgram("FailedProcess", """
-                public class FailedProcess {
-                    public static void main(String[] args) {
-                        System.err.println("process failed");
-                        System.exit(7);
-                    }
-                }
-                """);
-
-        GeneratedTestExecutionService.GradleProcessResult result = this.executionService.executeGradleCommand(this.workspaceRoot, List.of(this.javaExecutable(), javaFile.toString()));
-
-        Assertions.assertEquals(7, result.exitCode());
-        Assertions.assertFalse(result.timedOut());
-        Assertions.assertTrue(result.output().stream().anyMatch(line -> line.contains("process failed")));
-    }
-
-    @Test
-    void executeGradleCommandTerminatesProcessAfterTimeout() throws IOException, InterruptedException {
-        GeneratedTestExecutionService shortTimeoutService = new GeneratedTestExecutionService(new ProjectWorkspaceProperties(this.workspaceRoot), Duration.ofSeconds(5));
-
-        Path javaFile = this.createJavaProgram("LongRunningProcess", """
-                public class LongRunningProcess {
-                    public static void main(String[] args) throws InterruptedException {
-                        System.out.println("process started");
-                        Thread.sleep(30000);
-                    }
-                }
-                """);
-
-        long startTime = System.nanoTime();
-
-        GeneratedTestExecutionService.GradleProcessResult result = shortTimeoutService.executeGradleCommand(this.workspaceRoot,
-                List.of(this.javaExecutable(), javaFile.toString()));
-
-        Duration elapsed = Duration.ofNanos(System.nanoTime() - startTime);
-
-        Assertions.assertTrue(result.timedOut());
-        Assertions.assertEquals(-1, result.exitCode());
-        Assertions.assertTrue(result.output().stream().anyMatch(line -> line.contains("process started")));
-        Assertions.assertTrue(elapsed.compareTo(Duration.ofSeconds(10)) < 0);
-    }
-
-    @Test
-    void executeGradleCommandCleansUpProcessWhenInterrupted() throws IOException, InterruptedException {
-        Path javaFile = this.createJavaProgram("InterruptedProcess", """
-                public class InterruptedProcess {
-                    public static void main(String[] args) throws InterruptedException {
-                        System.out.println("process started");
-                        Thread.sleep(30000);
-                    }
-                }
-                """);
-
-        AtomicBoolean interruptionPropagated = new AtomicBoolean(false);
-
-        Thread executionThread = Thread.ofVirtual().start(() -> {
-            try {
-                this.executionService.executeGradleCommand(
-                        this.workspaceRoot,
-                        List.of(this.javaExecutable(), javaFile.toString())
-                );
-            } catch (InterruptedException exception) {
-                interruptionPropagated.set(true);
-            } catch (IOException exception) {
-                throw new RuntimeException(exception);
-            }
-        });
-
-        Thread.sleep(1000);
-        executionThread.interrupt();
-        executionThread.join(5000);
-
-        Assertions.assertFalse(executionThread.isAlive(), "Execution thread should terminate after interruption");
-        Assertions.assertTrue(interruptionPropagated.get(), "InterruptedException should propagate to the caller");
-    }
-
-    @Test
     void executeReturnsParsedPassedTestResults() throws IOException, InterruptedException {
         Path projectRoot = this.createGradleProject("cbs");
         Path testFile = this.createTestFile(projectRoot);
 
-        GeneratedTestExecutionService service = this.createExecutionService(false, false, false, """
+        this.configureExecution("""
                 <testsuite tests="1" failures="0" errors="0" skipped="0">
                     <testcase classname="io.github.hossensyedriadh.cbs.account.AccountServiceImplTest" name="shouldActivateAccount"/>
                 </testsuite>
-                """);
+                """, 0);
 
-        GeneratedTestExecutionResult result = service.execute(
+        GeneratedTestExecutionResult result = this.executionService.execute(
                 this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
                 testFile.toString()
         );
 
         Assertions.assertTrue(result.compilationSuccessful());
         Assertions.assertTrue(result.executionSuccessful());
+        Assertions.assertFalse(result.timedOut());
         Assertions.assertEquals(1, result.testResults().size());
         Assertions.assertEquals("shouldActivateAccount", result.testResults().getFirst().methodName());
         Assertions.assertEquals("PASSED", result.testResults().getFirst().status());
+        Assertions.assertEquals(projectRoot.toString(), result.projectPath());
+
+        Assertions.assertEquals(Duration.ofSeconds(3), result.duration());
+        Assertions.assertTrue(result.output().contains("Preparation output"));
+        Assertions.assertTrue(result.output().contains("Test execution output"));
+
+        Mockito.verify(this.gradleCredentialsService).deleteTemporaryCredentialsFile(this.credentialsFile);
+        Mockito.verify(this.dockerGradleUserHomeService).deleteGradleUserHome(this.gradleVolumeName);
+        Mockito.verify(this.dockerProjectWorkspaceService).deleteWorkspace(this.temporaryWorkspace);
     }
 
     @Test
@@ -303,7 +271,7 @@ class GeneratedTestExecutionServiceTest {
         Path projectRoot = this.createGradleProject("cbs");
         Path testFile = this.createTestFile(projectRoot);
 
-        GeneratedTestExecutionService service = this.createExecutionService(false, true, false, """
+        this.configureExecution("""
                 <testsuite tests="1" failures="1" errors="0" skipped="0">
                     <testcase classname="io.github.hossensyedriadh.cbs.account.AccountServiceImplTest" name="shouldActivateAccount">
                         <failure message="Expected ACTIVE but was INACTIVE" type="org.opentest4j.AssertionFailedError">
@@ -311,9 +279,9 @@ class GeneratedTestExecutionServiceTest {
                         </failure>
                     </testcase>
                 </testsuite>
-                """);
+                """, 1);
 
-        GeneratedTestExecutionResult result = service.execute(
+        GeneratedTestExecutionResult result = this.executionService.execute(
                 this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
                 testFile.toString()
         );
@@ -331,17 +299,79 @@ class GeneratedTestExecutionServiceTest {
     }
 
     @Test
+    void executeReturnsPreparationFailureWithoutRunningTests() throws IOException, InterruptedException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
+
+        this.configureDockerResources();
+
+        Mockito.when(this.dockerCommandExecutor.execute(
+                        ArgumentMatchers.eq(this.preparationCommand), ArgumentMatchers.any(Duration.class)))
+                .thenReturn(new DockerCommandExecutor.DockerCommandResult(
+                        1, Duration.ofSeconds(2),
+                        List.of("Execution failed for task ':compileTestJava'."), false));
+
+        GeneratedTestExecutionResult result = this.executionService.execute(
+                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
+                testFile.toString());
+
+        Assertions.assertFalse(result.compilationSuccessful());
+        Assertions.assertFalse(result.executionSuccessful());
+        Assertions.assertFalse(result.timedOut());
+        Assertions.assertEquals(1, result.exitCode());
+        Assertions.assertTrue(result.testResults().isEmpty());
+        Assertions.assertEquals(List.of("Execution failed for task ':compileTestJava'."), result.errors());
+
+        Mockito.verify(this.dockerCommandExecutor, Mockito.times(1))
+                .execute(ArgumentMatchers.anyList(), ArgumentMatchers.any(Duration.class));
+        Mockito.verify(this.dockerGradleCommandFactory, Mockito.never())
+                .buildTestExecutionCommand(ArgumentMatchers.any(Path.class), Mockito.anyString(), Mockito.anyString());
+    }
+
+    @Test
+    void executeReturnsPreparationTimeoutWithoutRunningTests() throws IOException, InterruptedException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
+
+        this.configureDockerResources();
+
+        Mockito.when(this.dockerCommandExecutor.execute(
+                        ArgumentMatchers.eq(this.preparationCommand), ArgumentMatchers.any(Duration.class)))
+                .thenReturn(new DockerCommandExecutor.DockerCommandResult(
+                        -1, Duration.ofSeconds(30), List.of("Preparation started"), true));
+
+        GeneratedTestExecutionResult result = this.executionService.execute(
+                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
+                testFile.toString()
+        );
+
+        Assertions.assertFalse(result.compilationSuccessful());
+        Assertions.assertFalse(result.executionSuccessful());
+        Assertions.assertTrue(result.timedOut());
+        Assertions.assertEquals(-1, result.exitCode());
+        Assertions.assertTrue(result.testResults().isEmpty());
+
+        Mockito.verify(this.dockerCommandExecutor, Mockito.times(1))
+                .execute(ArgumentMatchers.anyList(), ArgumentMatchers.any(Duration.class));
+    }
+
+    @Test
     void executeReturnsEmptyTestResultsWhenExecutionTimesOut() throws IOException, InterruptedException {
         Path projectRoot = this.createGradleProject("cbs");
         Path testFile = this.createTestFile(projectRoot);
 
-        GeneratedTestExecutionService service = this.createExecutionService(false, true, true, """
-                <testsuite tests="1" failures="0" errors="0" skipped="0">
-                    <testcase classname="ExampleTest" name="shouldActivateAccount"/>
-                </testsuite>
-                """);
+        this.configureDockerResources();
+        this.configureTestExecutionCommand();
 
-        GeneratedTestExecutionResult result = service.execute(
+        Mockito.when(this.dockerCommandExecutor.execute(
+                        ArgumentMatchers.eq(this.preparationCommand), ArgumentMatchers.any(Duration.class)))
+                .thenReturn(this.commandResult(0, Duration.ofSeconds(1), List.of("Preparation output"), false));
+
+        Mockito.when(this.dockerCommandExecutor.execute(
+                        ArgumentMatchers.eq(this.executionCommand), ArgumentMatchers.any(Duration.class)))
+                .thenReturn(this.commandResult(-1, Duration.ofSeconds(30), List.of("Test execution output"), true));
+
+        GeneratedTestExecutionResult result = this.executionService.execute(
                 this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
                 testFile.toString()
         );
@@ -353,92 +383,175 @@ class GeneratedTestExecutionServiceTest {
     }
 
     @Test
-    void executeReturnsEmptyTestResultsWhenCompilationFails() throws IOException, InterruptedException {
-        Path projectRoot = this.createGradleProject("cbs");
-        Path testFile = this.createTestFile(projectRoot);
-
-        GeneratedTestExecutionService service = this.createExecutionService(true, false, false, null);
-
-        GeneratedTestExecutionResult result = service.execute(
-                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
-                testFile.toString()
-        );
-
-        Assertions.assertFalse(result.compilationSuccessful());
-        Assertions.assertFalse(result.executionSuccessful());
-        Assertions.assertTrue(result.testResults().isEmpty());
-    }
-
-    @Test
     void executeClearsPreviousTestReportsBeforeExecution() throws IOException, InterruptedException {
         Path projectRoot = this.createGradleProject("cbs");
         Path testFile = this.createTestFile(projectRoot);
 
-        Path reportsDirectory = projectRoot.resolve("build/test-results/test");
+        Path reportsDirectory = this.temporaryWorkspace.resolve("build/test-results/test");
         Files.createDirectories(reportsDirectory);
 
-        Files.writeString(reportsDirectory.resolve("TEST-OldTest.xml"), """
+        Path oldReport = reportsDirectory.resolve("TEST-OldTest.xml");
+        Files.writeString(oldReport, """
                 <testsuite tests="1">
                     <testcase classname="OldTest" name="shouldNotAppear"/>
                 </testsuite>
                 """);
 
-        GeneratedTestExecutionService service = this.createExecutionService(false, false, false, """
+        this.configureExecution("""
                 <testsuite tests="1" failures="0" errors="0" skipped="0">
                     <testcase classname="io.github.hossensyedriadh.cbs.account.AccountServiceImplTest" name="shouldActivateAccount"/>
                 </testsuite>
-                """);
+                """, 0);
 
-        GeneratedTestExecutionResult result = service.execute(
+        GeneratedTestExecutionResult result = this.executionService.execute(
                 this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
                 testFile.toString()
         );
 
         Assertions.assertEquals(1, result.testResults().size());
         Assertions.assertEquals("shouldActivateAccount", result.testResults().getFirst().methodName());
-        Assertions.assertFalse(Files.exists(reportsDirectory.resolve("TEST-OldTest.xml")));
+        Assertions.assertFalse(Files.exists(oldReport));
     }
 
-    private GeneratedTestExecutionService createExecutionService(boolean compilationFailure, boolean executionFailure, boolean executionTimeout, String report) {
-        return new GeneratedTestExecutionService(new ProjectWorkspaceProperties(this.workspaceRoot), new GradleTestReportParser()) {
-            private int invocationCount;
+    @Test
+    void executeUsesIsolatedWorkspaceForBothDockerCommands() throws IOException, InterruptedException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
 
-            @Override
-            GradleProcessResult executeGradleCommand(Path projectRoot, List<String> command) throws IOException {
-                this.invocationCount++;
+        this.configureExecution("""
+                <testsuite tests="1" failures="0" errors="0" skipped="0">
+                    <testcase classname="io.github.hossensyedriadh.cbs.account.AccountServiceImplTest" name="shouldActivateAccount"/>
+                </testsuite>
+                """, 0);
 
-                if (this.invocationCount == 1) {
-                    return new GradleProcessResult(compilationFailure ? 1 : 0, Duration.ofSeconds(1),
-                            List.of("Compilation output"), false);
-                }
+        this.executionService.execute(
+                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
+                testFile.toString()
+        );
 
-                if (this.invocationCount == 2) {
-                    Path reportsDirectory = projectRoot.resolve("build/test-results/test");
+        Mockito.verify(this.dockerGradleCommandFactory).buildDependencyPreparationCommand(
+                this.temporaryWorkspace, this.gradleVolumeName, this.credentialsFile);
+
+        Mockito.verify(this.dockerGradleCommandFactory).buildTestExecutionCommand(
+                this.temporaryWorkspace, this.gradleVolumeName,
+                "io.github.hossensyedriadh.cbs.account.AccountServiceImplTest");
+    }
+
+    @Test
+    void executeDeletesCredentialsBeforeRunningTests() throws IOException, InterruptedException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
+
+        this.configureDockerResources();
+        this.configureTestExecutionCommand();
+
+        Mockito.when(this.dockerCommandExecutor.execute(
+                        ArgumentMatchers.eq(this.preparationCommand), ArgumentMatchers.any(Duration.class)))
+                .thenReturn(this.commandResult(0, Duration.ofSeconds(1), List.of("Preparation output"), false));
+
+        Mockito.when(this.dockerCommandExecutor.execute(
+                        ArgumentMatchers.eq(this.executionCommand), ArgumentMatchers.any(Duration.class)))
+                .thenAnswer(invocation -> {
+                    Mockito.verify(this.gradleCredentialsService).deleteTemporaryCredentialsFile(this.credentialsFile);
+
+                    return this.commandResult(0, Duration.ofSeconds(2), List.of("Test execution output"), false);
+                });
+
+        this.executionService.execute(
+                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
+                testFile.toString()
+        );
+
+        Mockito.verify(this.gradleCredentialsService, Mockito.times(1))
+                .deleteTemporaryCredentialsFile(this.credentialsFile);
+    }
+
+    @Test
+    void executeCleansUpResourcesWhenPreparationThrowsException() throws IOException, InterruptedException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
+
+        this.configureDockerResources();
+
+        Mockito.when(this.dockerCommandExecutor.execute(
+                        ArgumentMatchers.eq(this.preparationCommand), ArgumentMatchers.any(Duration.class)))
+                .thenThrow(new IOException("Docker execution failed"));
+
+        Assertions.assertThrows(IOException.class, () -> this.executionService.execute(
+                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
+                testFile.toString()
+        ));
+
+        Mockito.verify(this.gradleCredentialsService).deleteTemporaryCredentialsFile(this.credentialsFile);
+        Mockito.verify(this.dockerGradleUserHomeService).deleteGradleUserHome(this.gradleVolumeName);
+        Mockito.verify(this.dockerProjectWorkspaceService).deleteWorkspace(this.temporaryWorkspace);
+    }
+
+    @Test
+    void executeCleansUpResourcesWhenTestExecutionThrowsException() throws IOException, InterruptedException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
+
+        this.configureDockerResources();
+        this.configureTestExecutionCommand();
+
+        Mockito.when(this.dockerCommandExecutor.execute(
+                        ArgumentMatchers.eq(this.preparationCommand), ArgumentMatchers.any(Duration.class)))
+                .thenReturn(this.commandResult(0, Duration.ofSeconds(1), List.of(), false));
+
+        Mockito.when(this.dockerCommandExecutor.execute(
+                        ArgumentMatchers.eq(this.executionCommand), ArgumentMatchers.any(Duration.class)))
+                .thenThrow(new IOException("Docker test execution failed"));
+
+        Assertions.assertThrows(IOException.class, () -> this.executionService.execute(
+                this.generatedTestClass("io.github.hossensyedriadh.cbs.account", "AccountServiceImplTest"),
+                testFile.toString()
+        ));
+
+        Mockito.verify(this.gradleCredentialsService).deleteTemporaryCredentialsFile(this.credentialsFile);
+        Mockito.verify(this.dockerGradleUserHomeService).deleteGradleUserHome(this.gradleVolumeName);
+        Mockito.verify(this.dockerProjectWorkspaceService).deleteWorkspace(this.temporaryWorkspace);
+    }
+
+    @Test
+    void executeRejectsInvalidGeneratedTestFileBeforeCreatingDockerResources() throws IOException {
+        Path projectRoot = this.createGradleProject("cbs");
+        Path testFile = this.createTestFile(projectRoot);
+
+        GeneratedTestClass generatedTestClass = this.generatedTestClass(
+                "io.github.hossensyedriadh.cbs.account", "AnotherTest");
+
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> this.executionService.execute(generatedTestClass, testFile.toString()));
+
+        Mockito.verifyNoInteractions(this.dockerProjectWorkspaceService, this.dockerGradleUserHomeService,
+                this.dockerGradleCommandFactory, this.dockerCommandExecutor, this.gradleCredentialsService);
+    }
+
+    private void configureExecution(String report, int executionExitCode) throws IOException, InterruptedException {
+        this.configureDockerResources();
+        this.configureTestExecutionCommand();
+
+        Mockito.when(this.dockerCommandExecutor.execute(
+                        Mockito.eq(this.preparationCommand), Mockito.any(Duration.class)))
+                .thenReturn(this.commandResult(0, Duration.ofSeconds(1), List.of("Preparation output"), false));
+
+        Mockito.when(this.dockerCommandExecutor.execute(
+                        Mockito.eq(this.executionCommand), Mockito.any(Duration.class)))
+                .thenAnswer(invocation -> {
+                    Path reportsDirectory = this.temporaryWorkspace.resolve("build/test-results/test");
                     Files.createDirectories(reportsDirectory);
 
-                    if (report != null) {
-                        Files.writeString(reportsDirectory.resolve("TEST-AccountServiceImplTest.xml"), report);
-                    }
+                    Files.writeString(reportsDirectory.resolve("TEST-AccountServiceImplTest.xml"), report);
 
-                    return new GradleProcessResult(executionTimeout ? -1 : executionFailure ? 1 : 0, Duration.ofSeconds(2),
-                            List.of("Test execution output"), executionTimeout);
-                }
-
-                throw new IllegalStateException("Unexpected Gradle command invocation");
-            }
-        };
+                    return this.commandResult(executionExitCode, Duration.ofSeconds(2),
+                            List.of("Test execution output"), false);
+                });
     }
 
-    private Path createJavaProgram(String className, String sourceCode) throws IOException {
-        Path javaFile = this.workspaceRoot.resolve(className + ".java");
-        Files.writeString(javaFile, sourceCode);
-        return javaFile;
-    }
-
-    private String javaExecutable() {
-        boolean windows = System.getProperty("os.name").toLowerCase().contains("win");
-
-        return Path.of(System.getProperty("java.home"), "bin", windows ? "java.exe" : "java").toString();
+    private DockerCommandExecutor.DockerCommandResult commandResult(int exitCode, Duration duration,
+                                                                    List<String> output, boolean timedOut) {
+        return new DockerCommandExecutor.DockerCommandResult(exitCode, duration, output, timedOut);
     }
 
     private Path createGradleProject(String projectName) throws IOException {
@@ -467,5 +580,26 @@ class GeneratedTestExecutionServiceTest {
     private GeneratedTestClass generatedTestClass(String packageName, String className) {
         return new GeneratedTestClass("TC-001", "io.github.hossensyedriadh.cbs.account.AccountServiceImpl",
                 packageName, className, "class " + className + " {}", List.of(), List.of());
+    }
+
+    private void configureDockerResources() throws IOException, InterruptedException {
+        Mockito.when(this.dockerProjectWorkspaceService.createWorkspace(Mockito.any(Path.class)))
+                .thenReturn(this.temporaryWorkspace);
+
+        Mockito.when(this.dockerGradleUserHomeService.createGradleUserHome())
+                .thenReturn(this.gradleVolumeName);
+
+        Mockito.when(this.gradleCredentialsService.createTemporaryCredentialsFile())
+                .thenReturn(this.credentialsFile);
+
+        Mockito.when(this.dockerGradleCommandFactory.buildDependencyPreparationCommand(
+                        Mockito.any(Path.class), Mockito.anyString(), Mockito.any(Path.class)))
+                .thenReturn(this.preparationCommand);
+    }
+
+    private void configureTestExecutionCommand() {
+        Mockito.when(this.dockerGradleCommandFactory.buildTestExecutionCommand(
+                        Mockito.any(Path.class), Mockito.anyString(), Mockito.anyString()))
+                .thenReturn(this.executionCommand);
     }
 }

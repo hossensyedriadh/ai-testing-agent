@@ -7,38 +7,46 @@ import io.github.hossensyedriadh.ai_testing_agent.model.TestMethodExecutionResul
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 @Service
 public class GeneratedTestExecutionService {
-    private static final int MAX_OUTPUT_LINES = 10_000;
-
     private final ProjectWorkspaceProperties workspaceProperties;
     private final Duration executionTimeout;
     private final GradleTestReportParser testReportParser;
+    private final DockerProjectWorkspaceService dockerProjectWorkspaceService;
+    private final DockerGradleUserHomeService dockerGradleUserHomeService;
+    private final DockerGradleCommandFactory dockerGradleCommandFactory;
+    private final DockerCommandExecutor dockerCommandExecutor;
+    private final GradleCredentialsService gradleCredentialsService;
 
     @Autowired
-    public GeneratedTestExecutionService(ProjectWorkspaceProperties workspaceProperties, GradleTestReportParser testReportParser) {
-        this(workspaceProperties, Duration.ofMinutes(10), testReportParser);
+    public GeneratedTestExecutionService(ProjectWorkspaceProperties workspaceProperties, GradleTestReportParser testReportParser,
+                                         DockerProjectWorkspaceService dockerProjectWorkspaceService, DockerGradleUserHomeService dockerGradleUserHomeService,
+                                         DockerGradleCommandFactory dockerGradleCommandFactory, DockerCommandExecutor dockerCommandExecutor,
+                                         GradleCredentialsService gradleCredentialsService) {
+        this(workspaceProperties, Duration.ofMinutes(10), testReportParser, dockerProjectWorkspaceService, dockerGradleUserHomeService, dockerGradleCommandFactory,
+                dockerCommandExecutor, gradleCredentialsService);
     }
 
-    GeneratedTestExecutionService(ProjectWorkspaceProperties workspaceProperties, Duration executionTimeout) {
-        this(workspaceProperties, executionTimeout, new GradleTestReportParser());
-    }
-
-    GeneratedTestExecutionService(ProjectWorkspaceProperties workspaceProperties, Duration executionTimeout, GradleTestReportParser testReportParser) {
+    GeneratedTestExecutionService(ProjectWorkspaceProperties workspaceProperties, Duration executionTimeout, GradleTestReportParser testReportParser,
+                                  DockerProjectWorkspaceService dockerProjectWorkspaceService, DockerGradleUserHomeService dockerGradleUserHomeService,
+                                  DockerGradleCommandFactory dockerGradleCommandFactory, DockerCommandExecutor dockerCommandExecutor,
+                                  GradleCredentialsService gradleCredentialsService) {
         this.workspaceProperties = workspaceProperties;
         this.executionTimeout = executionTimeout;
         this.testReportParser = testReportParser;
+        this.dockerProjectWorkspaceService = dockerProjectWorkspaceService;
+        this.dockerGradleUserHomeService = dockerGradleUserHomeService;
+        this.dockerGradleCommandFactory = dockerGradleCommandFactory;
+        this.dockerCommandExecutor = dockerCommandExecutor;
+        this.gradleCredentialsService = gradleCredentialsService;
     }
 
     Path resolveProjectRoot(String generatedTestFilePath) throws IOException {
@@ -74,11 +82,14 @@ public class GeneratedTestExecutionService {
             throw new IllegalArgumentException("Invalid Gradle project directory");
         }
 
-        boolean hasGradleWrapper = Files.isRegularFile(projectRoot.resolve("gradlew")) || Files.isRegularFile(projectRoot.resolve("gradlew.bat"));
+        boolean hasGradleWrapper = Files.isRegularFile(projectRoot.resolve("gradlew"))
+                || Files.isRegularFile(projectRoot.resolve("gradlew.bat"));
 
-        boolean hasSettingsFile = Files.isRegularFile(projectRoot.resolve("settings.gradle")) || Files.isRegularFile(projectRoot.resolve("settings.gradle.kts"));
+        boolean hasSettingsFile = Files.isRegularFile(projectRoot.resolve("settings.gradle"))
+                || Files.isRegularFile(projectRoot.resolve("settings.gradle.kts"));
 
-        boolean hasBuildFile = Files.isRegularFile(projectRoot.resolve("build.gradle")) || Files.isRegularFile(projectRoot.resolve("build.gradle.kts"));
+        boolean hasBuildFile = Files.isRegularFile(projectRoot.resolve("build.gradle"))
+                || Files.isRegularFile(projectRoot.resolve("build.gradle.kts"));
 
         if (!hasGradleWrapper || !hasSettingsFile || !hasBuildFile) {
             throw new IllegalArgumentException("Directory is not an independent Gradle project");
@@ -87,34 +98,9 @@ public class GeneratedTestExecutionService {
         return projectRoot;
     }
 
-    private Path resolveGradleWrapper(Path projectRoot) {
-        boolean windows = System.getProperty("os.name").toLowerCase().contains("win");
-
-        Path gradleWrapper = projectRoot.resolve(windows ? "gradlew.bat" : "gradlew");
-
-        if (!Files.isRegularFile(gradleWrapper)) {
-            throw new IllegalArgumentException("Gradle wrapper does not exist: " + gradleWrapper);
-        }
-
-        if (!windows && !Files.isExecutable(gradleWrapper)) {
-            throw new IllegalArgumentException("Gradle wrapper is not executable: " + gradleWrapper);
-        }
-
-        return gradleWrapper;
-    }
-
-    private Path resolveGradleWrapperJar(Path projectRoot) {
-        Path wrapperJar = projectRoot.resolve("gradle/wrapper/gradle-wrapper.jar");
-
-        if (!Files.isRegularFile(wrapperJar)) {
-            throw new IllegalArgumentException("Gradle wrapper JAR does not exist: " + wrapperJar);
-        }
-
-        return wrapperJar;
-    }
-
     String resolveTestClassName(GeneratedTestClass generatedTestClass) {
-        if (generatedTestClass == null || generatedTestClass.packageName() == null || generatedTestClass.className() == null) {
+        if (generatedTestClass == null || generatedTestClass.packageName() == null
+                || generatedTestClass.className() == null) {
             throw new IllegalArgumentException("Generated test class and its package and class names are required");
         }
 
@@ -132,114 +118,72 @@ public class GeneratedTestExecutionService {
         return packageName + "." + className;
     }
 
-    private List<String> buildGradleCommand(Path projectRoot, String task, String testClassName) {
-        List<String> command = new ArrayList<>();
-
-        boolean windows = System.getProperty("os.name").toLowerCase().contains("win");
-
-        command.add(Path.of(System.getProperty("java.home"), "bin", windows ? "java.exe" : "java").toString());
-        command.add("-classpath");
-        command.add(this.resolveGradleWrapperJar(projectRoot).toString());
-        command.add("org.gradle.wrapper.GradleWrapperMain");
-        command.add(task);
-
-        if (testClassName != null) {
-            command.add("--tests");
-            command.add(testClassName);
-        }
-
-        command.add("--no-daemon");
-        command.add("--console=plain");
-
-        return command;
-    }
-
-    public GeneratedTestExecutionResult execute(GeneratedTestClass generatedTestClass, String generatedTestFilePath) throws IOException, InterruptedException {
+    public GeneratedTestExecutionResult execute(GeneratedTestClass generatedTestClass,
+                                                String generatedTestFilePath) throws IOException, InterruptedException {
         Path projectRoot = this.resolveProjectRoot(generatedTestFilePath);
         String testClassName = this.resolveTestClassName(generatedTestClass);
 
         this.validateGeneratedTestFile(projectRoot, generatedTestFilePath, generatedTestClass);
 
-        GradleProcessResult compilationResult = this.executeGradleCommand(projectRoot, this.buildGradleCommand(projectRoot, "testClasses", null));
-
-        if (compilationResult.exitCode() != 0) {
-            return new GeneratedTestExecutionResult(projectRoot.toString(), false, false, compilationResult.timedOut(),
-                    compilationResult.exitCode(), compilationResult.duration(), compilationResult.output(),
-                    this.extractErrors(compilationResult.output()), List.of());
-        }
-
-        Path reportsDirectory = projectRoot.resolve("build/test-results/test");
-        this.clearTestReports(reportsDirectory);
-
-        GradleProcessResult executionResult = this.executeGradleCommand(projectRoot, this.buildGradleCommand(projectRoot, "test", testClassName));
-
-        List<String> output = new ArrayList<>(compilationResult.output());
-        output.addAll(executionResult.output());
-
-        List<TestMethodExecutionResult> testResults = executionResult.timedOut() ? List.of() : this.testReportParser.parse(reportsDirectory);
-
-        return new GeneratedTestExecutionResult(projectRoot.toString(), true, executionResult.exitCode() == 0,
-                executionResult.timedOut(), executionResult.exitCode(),
-                compilationResult.duration().plus(executionResult.duration()), output,
-                executionResult.exitCode() == 0 ? List.of() : this.extractErrors(executionResult.output()), testResults);
-    }
-
-    GradleProcessResult executeGradleCommand(Path projectRoot, List<String> command) throws IOException, InterruptedException {
-        long startTime = System.nanoTime();
-
-        Process process = new ProcessBuilder(command).directory(projectRoot.toFile()).redirectErrorStream(true).start();
-
-        List<String> output = Collections.synchronizedList(new ArrayList<>());
-
-        Thread outputReader = Thread.ofVirtual().start(() -> {
-            try (BufferedReader reader = process.inputReader()) {
-                String line;
-
-                while ((line = reader.readLine()) != null) {
-                    if (output.size() < MAX_OUTPUT_LINES) {
-                        output.add(line);
-                    }
-                }
-            } catch (IOException exception) {
-                if (output.size() < MAX_OUTPUT_LINES) {
-                    output.add("Failed to read Gradle output: " + exception.getMessage());
-                }
-            }
-        });
+        Path temporaryWorkspace = null;
+        Path credentialsFile = null;
+        String gradleVolumeName = null;
+        Throwable failure = null;
 
         try {
-            boolean completed = process.waitFor(this.executionTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            temporaryWorkspace = this.dockerProjectWorkspaceService.createWorkspace(projectRoot);
+            credentialsFile = this.gradleCredentialsService.createTemporaryCredentialsFile();
+            gradleVolumeName = this.dockerGradleUserHomeService.createGradleUserHome();
 
-            if (!completed) {
-                this.terminateProcessTree(process);
-                process.waitFor();
-            }
-
-            outputReader.join();
-
-            Duration duration = Duration.ofNanos(System.nanoTime() - startTime);
-
-            return new GradleProcessResult(completed ? process.exitValue() : -1, duration, List.copyOf(output), !completed);
-        } catch (InterruptedException exception) {
-            this.terminateProcessTree(process);
+            DockerCommandExecutor.DockerCommandResult preparationResult;
 
             try {
-                process.getInputStream().close();
-            } catch (IOException ignored) {
+                List<String> preparationCommand = this.dockerGradleCommandFactory.buildDependencyPreparationCommand(
+                        temporaryWorkspace, gradleVolumeName, credentialsFile);
+
+                preparationResult = this.dockerCommandExecutor.execute(preparationCommand, this.executionTimeout);
+            } finally {
+                this.gradleCredentialsService.deleteTemporaryCredentialsFile(credentialsFile);
+                credentialsFile = null;
             }
 
-            try {
-                outputReader.join();
-            } catch (InterruptedException ignored) {
-                outputReader.interrupt();
+            if (preparationResult.timedOut() || preparationResult.exitCode() != 0) {
+                return new GeneratedTestExecutionResult(projectRoot.toString(), false, false,
+                        preparationResult.timedOut(), preparationResult.exitCode(), preparationResult.duration(),
+                        preparationResult.output(), this.extractErrors(preparationResult.output()), List.of());
             }
 
-            Thread.currentThread().interrupt();
+            Path reportsDirectory = temporaryWorkspace.resolve("build/test-results/test");
+            this.clearTestReports(reportsDirectory);
+
+            List<String> executionCommand = this.dockerGradleCommandFactory.buildTestExecutionCommand(
+                    temporaryWorkspace, gradleVolumeName, testClassName);
+
+            DockerCommandExecutor.DockerCommandResult executionResult = this.dockerCommandExecutor.execute(
+                    executionCommand, this.executionTimeout);
+
+            List<String> output = new ArrayList<>(preparationResult.output());
+            output.addAll(executionResult.output());
+
+            List<TestMethodExecutionResult> testResults = executionResult.timedOut()
+                    ? List.of()
+                    : this.testReportParser.parse(reportsDirectory);
+
+            return new GeneratedTestExecutionResult(projectRoot.toString(), true,
+                    executionResult.exitCode() == 0, executionResult.timedOut(), executionResult.exitCode(),
+                    preparationResult.duration().plus(executionResult.duration()), output,
+                    executionResult.exitCode() == 0 ? List.of() : this.extractErrors(executionResult.output()),
+                    testResults);
+        } catch (IOException | InterruptedException | RuntimeException | Error exception) {
+            failure = exception;
             throw exception;
+        } finally {
+            this.cleanup(temporaryWorkspace, credentialsFile, gradleVolumeName, failure);
         }
     }
 
-    void validateGeneratedTestFile(Path projectRoot, String generatedTestFilePath, GeneratedTestClass generatedTestClass) throws IOException {
+    void validateGeneratedTestFile(Path projectRoot, String generatedTestFilePath,
+                                   GeneratedTestClass generatedTestClass) throws IOException {
         Path workspaceRoot = this.workspaceProperties.root().toRealPath();
 
         Path testFile = Path.of(generatedTestFilePath);
@@ -254,7 +198,8 @@ public class GeneratedTestExecutionService {
             throw new IllegalArgumentException("Invalid generated test file path");
         }
 
-        Path expectedTestFile = projectRoot.resolve("src/test/java").resolve(generatedTestClass.packageName().replace('.', '/'))
+        Path expectedTestFile = projectRoot.resolve("src/test/java")
+                .resolve(generatedTestClass.packageName().replace('.', '/'))
                 .resolve(generatedTestClass.className() + ".java").normalize();
 
         if (!expectedTestFile.startsWith(projectRoot) || !Files.isRegularFile(expectedTestFile)) {
@@ -272,9 +217,47 @@ public class GeneratedTestExecutionService {
         }
     }
 
-    private void terminateProcessTree(Process process) {
-        process.descendants().forEach(ProcessHandle::destroyForcibly);
-        process.destroyForcibly();
+    private void cleanup(Path temporaryWorkspace, Path credentialsFile, String gradleVolumeName,
+                         Throwable failure) throws IOException, InterruptedException {
+        Exception cleanupFailure = null;
+
+        try {
+            this.gradleCredentialsService.deleteTemporaryCredentialsFile(credentialsFile);
+        } catch (Exception exception) {
+            cleanupFailure = exception;
+        }
+
+        try {
+            this.dockerGradleUserHomeService.deleteGradleUserHome(gradleVolumeName);
+        } catch (Exception exception) {
+            if (cleanupFailure == null) {
+                cleanupFailure = exception;
+            } else {
+                cleanupFailure.addSuppressed(exception);
+            }
+        }
+
+        try {
+            this.dockerProjectWorkspaceService.deleteWorkspace(temporaryWorkspace);
+        } catch (Exception exception) {
+            if (cleanupFailure == null) {
+                cleanupFailure = exception;
+            } else {
+                cleanupFailure.addSuppressed(exception);
+            }
+        }
+
+        if (cleanupFailure != null) {
+            if (failure != null) {
+                failure.addSuppressed(cleanupFailure);
+            } else if (cleanupFailure instanceof IOException ioException) {
+                throw ioException;
+            } else if (cleanupFailure instanceof InterruptedException interruptedException) {
+                throw interruptedException;
+            } else {
+                throw (RuntimeException) cleanupFailure;
+            }
+        }
     }
 
     private void clearTestReports(Path reportsDirectory) throws IOException {
@@ -302,8 +285,5 @@ public class GeneratedTestExecutionService {
                         || line.contains("Could not ")
                         || line.contains("Execution failed for"))
                 .toList();
-    }
-
-    record GradleProcessResult(int exitCode, Duration duration, List<String> output, boolean timedOut) {
     }
 }

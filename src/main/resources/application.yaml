@@ -20,3 +20,9 @@ server:
 app:
   project-workspace:
     root: "${PROJECT_WORKSPACE_PATH}"
+  test-execution:
+    docker:
+      image: "eclipse-temurin:25-jdk"
+      memory-limit: "4g"
+      cpu-limit: 2.0
+      pids-limit: 256
